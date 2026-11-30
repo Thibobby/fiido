@@ -534,7 +534,11 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
         <option value="gps">GPS uniquement</option>
         <option value="bike">Compteur du vélo uniquement</option>
       </select>
-      <div class="muted xs" style="line-height:1.5;margin-top:6px">Le compteur du vélo affiche environ 4 % de plus que la vitesse réelle (mesuré sur tes trajets). Le GPS est plus juste en roulant à ciel ouvert, moins réactif au démarrage et dans les tunnels : l'app reprend alors le compteur du vélo. La vitesse max et la moyenne restent celles du compteur.</div>
+      <label class="row" style="gap:10px;margin-top:14px;align-items:flex-start;cursor:pointer"><input type="checkbox" id="autoTrip" style="width:22px;height:22px;flex:none;margin-top:1px"><span>Démarrer et arrêter les trajets automatiquement</span></label>
+      <label for="autoStopMin">Arrêt automatique après une immobilité de</label>
+      <select id="autoStopMin"><option value="3">3 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option></select>
+      <div class="muted xs" style="line-height:1.5;margin-top:6px">Le trajet démarre quand le vélo connecté roule à plus de 6 km/h pendant 10 s (l'app doit être ouverte ; en arrière-plan, Android peut retarder le départ d'une minute). Il s'arrête après l'immobilité choisie ; une minute avant, une alerte propose de continuer. Dans tous les cas, l'attente à la fin est retirée du trajet (arrêt manuel compris, au-delà de 2 min).</div>
+      <div class="muted xs" style="line-height:1.5;margin-top:10px">Le compteur du vélo affiche environ 4 % de plus que la vitesse réelle (mesuré sur tes trajets). Le GPS est plus juste en roulant à ciel ouvert, moins réactif au démarrage et dans les tunnels : l'app reprend alors le compteur du vélo. La vitesse max et la moyenne restent celles du compteur.</div>
     </div>
 
     <h2>Objectif</h2>
@@ -598,7 +602,7 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
 
 <script>
 // ================= Version =================
-const APP_VERSION = '0.20 bêta';
+const APP_VERSION = '0.21 bêta';
 const APP_DATE = '30 novembre 2026';
 
 const $ = id => document.getElementById(id);
@@ -839,6 +843,7 @@ async function forceReconnect(){
   onDisconnected();
 }
 function heartbeat(){
+  autoStopCheck();
   if (!trip){ if (connected() && Date.now() - lastPoll > 1900) rotation(); return; }
   if (connected()){
     if (Date.now() - lastFrameAt > 15000 && Date.now() - lastReconnTry > 15000) forceReconnect();
@@ -850,6 +855,7 @@ function tripEvent(type){ if (trip) (trip.events ??= []).push({t: Date.now(), ty
 // Alerte après 20 s sans vélo : vibration et notification (visible écran éteint)
 function lostAlert(){
   if (!lostAt || lostNotified || Date.now() - lostAt < 20000) return;
+  if (autoTripOn() && Date.now() - lastMoveAt > 15000) return;   // vélo éteint à l'arrêt : l'arrêt automatique s'en charge
   lostNotified = true; vibrate([300, 150, 300]);
   if (NATIVE) Cap.nativePromise('LocalNotifications', 'schedule', {notifications: [{id: 42, title: 'Vélo déconnecté',
     body: 'Fiido Explorer essaie de se reconnecter. Le trajet continue avec le GPS.'}]}).catch(e => log('Notification : ' + (e.message || e)));
@@ -1018,6 +1024,7 @@ function onFix(pos){
   rememberPos(fix);
   if (nav) navOnFix(fix);
   if (!trip || c.accuracy > 30) return;
+  if (!connected() && c.speed != null && c.speed * 3.6 > 4 && c.accuracy <= 25) lastMoveAt = Date.now();
   const last = trip.points[trip.points.length-1];
   if (last){
     const d = haversine(last, fix);
@@ -1391,7 +1398,7 @@ function renderRide(){
   }
   const canStart = live && !trip;
   $('btnStart').disabled = !canStart;
-  $('startHint').textContent = !connected() ? "Connectez d'abord le vélo." : !currentBike ? 'Identifiez le vélo pour démarrer.' : 'Le GPS démarrera avec le trajet.';
+  $('startHint').textContent = !connected() ? "Connectez d'abord le vélo." : !currentBike ? 'Identifiez le vélo pour démarrer.' : autoTripOn() ? 'Le trajet démarrera tout seul dès que tu roules.' : 'Le GPS démarrera avec le trajet.';
   updateLive();
   renderCtl();
   renderLastTrip();
@@ -1427,10 +1434,11 @@ $('lastTripBox').onclick = e => { const b = e.target.closest('[data-open]'); if 
 let trip=null, tripClock=null;
 $('btnStart').onclick = () => { if (!trip) startTrip(); };
 
-function startTrip(){
-  wxLiveTry = 0;
+function startTrip(auto=false, startAt=null){
+  wxLiveTry = 0; lastMoveAt = Date.now(); autoWarned = false;
   maintDueAtStart = new Set(maintItems(bikeById(currentBike)).filter(x => maintStatus(x, bikeById(currentBike)).due).map(x => x.id));
-  trip = { id:Date.now(), start:Date.now(), rows:[], points:[], gpsDist:0, vmax:0,
+  const t0 = startAt || Date.now();
+  trip = { id:t0, start:t0, autoStart: auto || undefined, rows:[], points:[], gpsDist:0, vmax:0,
            socStart:num(state.soc), odoStart:num(state.total), inProgress:true, appVersion:APP_VERSION, bikeId:currentBike };
   banner('recovered', '');
   if (line) line.setLatLngs([]);
@@ -1441,20 +1449,33 @@ function startTrip(){
   $('cBars').innerHTML = '<span></span>'.repeat(10);
   showScreen('ride');
   ensureMap();
-  log('Trajet démarré');
+  log(auto ? 'Trajet démarré automatiquement' : 'Trajet démarré');
 }
 
-async function stopTrip(){
+async function stopTrip(auto=false){
   clearInterval(tripClock); stopGps();
   try{ wakeLock && wakeLock.release(); }catch(e){}
   const t = trip; trip = null; cockpitOpen = false;
   if (lostAt) clearLost();
   if (nav) navEnd();
-  finalize(t, Date.now(), num(state.soc), num(state.total));
+  banner('autoStop', ''); autoCancelNotif();
+  // l'attente à la fin (arrêt automatique, ou oubli d'arrêter le trajet) est retirée
+  let end = Date.now(), socEnd = num(state.soc), odoEnd = num(state.total);
+  if (lastMoveAt > t.start && end - lastMoveAt > 120000){
+    end = lastMoveAt + 5000;
+    const r = trimIdleTail(t, end); socEnd = r.soc ?? socEnd; odoEnd = r.odo ?? odoEnd;
+    t.idleTrimmed = Math.round((Date.now() - end) / 1000);
+    log(`Attente de ${fmtGap(t.idleTrimmed)} retirée de la fin du trajet`);
+  }
+  if (auto) t.autoStop = true;
+  autoStopUntil = Date.now() + 60000;      // pas de redémarrage automatique immédiat
+  finalize(t, end, socEnd, odoEnd);
   await dbPut(t);
   vibrate([60, 60, 60]);
   try{ await fetchTemp(t); }catch(e){}
   maintAfterTrip(t);
+  if (auto && NATIVE) Cap.nativePromise('LocalNotifications', 'schedule', {notifications: [{id: 45, title: 'Trajet enregistré',
+    body: `${fr(t.summary.dist)} km en ${fmtDur(t.summary.dur)} — arrêt automatique après ${lsGet('fiido_autostop', 5)} min sans bouger.`}]}).catch(() => {});
   banner('gapBanner', '');
   log(`Trajet terminé : ${t.rows.length} mesures, ${t.points.length} points GPS`);
   await loadTrips();
@@ -1466,6 +1487,50 @@ async function stopTrip(){
 // Bouton « maintenir pour arrêter »
 let holdTimer = null;
 $('btnStop').onclick = () => { if (trip && confirm('Arrêter et enregistrer le trajet ?')) stopTrip(); };
+
+// Retire du trajet tout ce qui suit l'instant « end » (mesures, points GPS) et recalcule la distance GPS
+function trimIdleTail(t, end){
+  const iso = new Date(end).toISOString();
+  t.rows = t.rows.filter(r => r[0] <= iso);
+  t.points = t.points.filter(p => p.t <= end);
+  t.gpsDist = 0;
+  for (let i = 1; i < t.points.length; i++) t.gpsDist += haversine(t.points[i-1], t.points[i]);
+  const last = t.rows[t.rows.length - 1];
+  return {soc: last ? num(last[2]) : null, odo: last ? num(last[4]) : null};
+}
+
+// ================= Démarrage et arrêt automatiques =================
+let lastMoveAt = 0, moveSince = null, autoWarned = false, autoStopUntil = 0;
+const autoTripOn = () => lsGet('fiido_autotrip', true) !== false;
+// Départ : vélo connecté et identifié, plus de 6 km/h pendant 10 s
+function autoStartCheck(){
+  if (trip || !autoTripOn() || !connected() || !currentBike || Date.now() < autoStopUntil) { moveSince = null; return; }
+  const v = num(state.speed);
+  if (v == null || v < 6){ moveSince = null; return; }
+  moveSince ??= Date.now();
+  if (Date.now() - moveSince >= 10000){
+    const t0 = moveSince; moveSince = null;
+    startTrip(true, t0);
+  }
+}
+// Arrêt : immobile depuis N minutes ; alerte une minute avant
+function autoStopCheck(){
+  if (!trip || !autoTripOn() || !lastMoveAt) return;
+  const lim = lsGet('fiido_autostop', 5) * 60000, idle = Date.now() - lastMoveAt;
+  if (idle < lim - 60000){
+    if (autoWarned){ autoWarned = false; banner('autoStop', ''); autoCancelNotif(); }
+    return;
+  }
+  if (idle >= lim){ log('Arrêt automatique du trajet'); stopTrip(true); return; }
+  if (!autoWarned){
+    autoWarned = true; vibrate([200, 100, 200]);
+    const el = banner('autoStop', `<span>Immobile depuis ${Math.round(idle/60000)} min : le trajet s'arrête dans une minute.</span><button class="btn" id="autoGo">Continuer</button>`);
+    if (el) $('autoGo').onclick = () => { lastMoveAt = Date.now(); autoWarned = false; banner('autoStop', ''); autoCancelNotif(); };
+    if (NATIVE) Cap.nativePromise('LocalNotifications', 'schedule', {notifications: [{id: 44, title: 'Arrêt du trajet dans 1 min',
+      body: 'Tu ne bouges plus. Ouvre Fiido Explorer et touche « Continuer » pour poursuivre le trajet.'}]}).catch(() => {});
+  }
+}
+function autoCancelNotif(){ if (NATIVE) Cap.nativePromise('LocalNotifications', 'cancel', {notifications: [{id: 44}]}).catch(() => {}); }
 
 function finalize(t, end, socEnd, odoEnd){
   if (t.socStart==null) t.socStart = socEnd;
@@ -1490,8 +1555,10 @@ function dominantMode(t){
 }
 
 function record(){
+  autoStartCheck();
   if (!trip) return;
   const sp = num(state.speed);
+  if (sp !== null && sp > 2) lastMoveAt = Date.now();
   if (sp!==null && sp > trip.vmax) trip.vmax = sp;
   if (trip.socStart===null) trip.socStart = num(state.soc);
   if (trip.odoStart===null) trip.odoStart = num(state.total);
@@ -2457,6 +2524,8 @@ function renderSettings(){
   }).join('') : '<div class="muted sm">Aucun vélo pour l\'instant. Connectez-vous à un vélo depuis l\'onglet Rouler pour l\'ajouter.</div>';
   $('goal').value = lsGet('fiido_goal', '') || '';
   $('speedSrc').value = lsGet('fiido_speedsrc', 'both');
+  $('autoTrip').checked = autoTripOn();
+  $('autoStopMin').value = String(lsGet('fiido_autostop', 5));
   setStatus('syncStatus', syncInfo.text, syncInfo.state==='ok'?'ok':syncInfo.state==='err'?'err':'');
   if (!configured()) $('syncCfg').open = true;
 }
@@ -2473,6 +2542,8 @@ $('bikeList').onclick = async e => {
   }
 };
 $('speedSrc').onchange = () => lsSet('fiido_speedsrc', $('speedSrc').value);
+$('autoTrip').onchange = () => { lsSet('fiido_autotrip', $('autoTrip').checked); renderRide(); };
+$('autoStopMin').onchange = () => lsSet('fiido_autostop', +$('autoStopMin').value);
 $('goal').onchange = () => { const v = num($('goal').value); lsSet('fiido_goal', v && v > 0 ? v : ''); };
 
 // ================= Guidage GPS =================

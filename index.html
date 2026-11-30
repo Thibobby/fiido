@@ -221,6 +221,31 @@ body.cockpit .tabbar{display:none}
 .navsub{display:none;font-size:13px;color:var(--muted);text-align:center;margin-top:-6px}
 .navsub.on{display:block}
 #scr-cockpit.nav .speed .n{font-size:clamp(72px,22vw,100px)}
+.navEta{display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.navEta.on{display:grid}
+.navEta div{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:8px 6px;text-align:center}
+.navEta b{display:block;font-family:var(--num);font-size:clamp(22px,7vw,30px);font-weight:700;line-height:1.1;white-space:nowrap}
+.navEta span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.speedrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,42%);gap:12px;align-items:center}
+.speedrow .speed .n{font-size:clamp(76px,25vw,128px);letter-spacing:-3px}
+/* pendant le guidage : vitesse, batterie et météo sur une seule ligne compacte, la carte prend le reste */
+#scr-cockpit.nav .speedrow{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:8px}
+#scr-cockpit.nav .side{display:contents}
+#scr-cockpit.nav .speedrow .speed .n{font-size:clamp(48px,15vw,72px);letter-spacing:-2px}
+#scr-cockpit.nav .speedrow .speed .u{font-size:11px}
+#scr-cockpit.nav .sbox{padding:6px 10px;gap:2px;justify-content:center}
+#scr-cockpit.nav .sbox .big2{font-size:24px}
+#scr-cockpit.nav .sbox .bars10,#scr-cockpit.nav #cRange{display:none}
+#scr-cockpit.nav .navsub{margin-top:-8px;font-size:12px}
+.side{display:flex;flex-direction:column;gap:8px;min-width:0}
+.sbox{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:8px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.sbox .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.big2{font-family:var(--num);font-size:30px;font-weight:700;line-height:1.05;white-space:nowrap}
+.big2 small{font-size:15px;color:var(--muted);font-weight:500}
+.sbox .bars10{flex:none;height:8px;gap:2px}
+.sbox .xs{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmap{min-height:220px}
+#scr-cockpit.nav .cmap{min-height:200px}
 #scr-cockpit.nav .ctiles{display:none}
 .cmap .navbtn{right:auto;left:10px}
 .cmap .navbtn.active{border-color:var(--accent);color:var(--accent)}
@@ -315,16 +340,16 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
       <button class="iconbtn" id="navStop" aria-label="Arrêter le guidage"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
     </div>
     <div class="navnext" id="navNext"></div>
+    <div class="navEta" id="navEta" aria-live="off"><div><b id="etaTime">—</b><span>arrivée</span></div><div><b id="etaLeft">—</b><span>restant</span></div><div><b id="etaDist">—</b><span>à parcourir</span></div></div>
     <div class="navsub" id="navSub"></div>
-    <div class="speed"><div class="n" id="cSpeed">0,0</div><div class="u">KM/H</div></div>
-    <div class="seg ctl" id="cGears" role="group" aria-label="Pilotage du vélo"><button data-g="1">Éco</button><button data-g="2">Sport</button><button data-g="3">Turbo</button><button class="lightbtn" data-light="1" aria-label="Éclairage"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></button></div>
-    <div class="card" style="display:flex;flex-direction:column;gap:10px">
-      <div class="row between"><span class="muted xs" style="text-transform:uppercase;letter-spacing:.06em">Batterie</span><span class="muted sm" id="cRange"></span></div>
-      <div class="row" style="gap:14px">
-        <div class="big" style="font-size:40px"><span id="cSoc">—</span><span class="muted" style="font-size:18px;font-weight:500"> %</span></div>
-        <div class="bars10" id="cBars"></div>
+    <div class="speedrow">
+      <div class="speed"><div class="n" id="cSpeed">0,0</div><div class="u" id="cSpeedU">KM/H</div></div>
+      <div class="side">
+        <div class="sbox"><div class="k">Batterie</div><div class="big2"><span id="cSoc">—</span><small> %</small></div><div class="bars10" id="cBars"></div><div class="muted xs" id="cRange"></div></div>
+        <div class="sbox"><div class="k">Météo</div><div class="big2" id="cTemp">—</div><div class="muted xs" id="cWx"></div></div>
       </div>
     </div>
+    <div class="seg ctl" id="cGears" role="group" aria-label="Pilotage du vélo"><button data-g="1">Éco</button><button data-g="2">Sport</button><button data-g="3">Turbo</button><button class="lightbtn" data-light="1" aria-label="Éclairage"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></button></div>
     <div class="grid3 ctiles">
       <div class="tile"><div class="k">Distance</div><div class="v"><span id="cDist">0,0</span><span class="u">km</span></div></div>
       <div class="tile"><div class="k">Moyenne</div><div class="v"><span id="cAvg">—</span><span class="u">km/h</span></div></div>
@@ -501,6 +526,17 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
       <div class="muted xs" style="line-height:1.5">Sans clé, les itinéraires viennent du serveur vélo communautaire d'OpenStreetMap (FOSSGIS). Avec une clé gratuite OpenRouteService, l'app utilise son profil « vélo électrique ». La clé reste sur cet appareil.</div>
     </div>
 
+    <h2>Cockpit</h2>
+    <div class="card">
+      <label for="speedSrc" style="margin-top:0">Vitesse affichée en roulant</label>
+      <select id="speedSrc">
+        <option value="both">GPS en grand, compteur du vélo en petit</option>
+        <option value="gps">GPS uniquement</option>
+        <option value="bike">Compteur du vélo uniquement</option>
+      </select>
+      <div class="muted xs" style="line-height:1.5;margin-top:6px">Le compteur du vélo affiche environ 4 % de plus que la vitesse réelle (mesuré sur tes trajets). Le GPS est plus juste en roulant à ciel ouvert, moins réactif au démarrage et dans les tunnels : l'app reprend alors le compteur du vélo. La vitesse max et la moyenne restent celles du compteur.</div>
+    </div>
+
     <h2>Objectif</h2>
     <div class="card">
       <label for="goal" style="margin-top:0">Objectif hebdomadaire (km), affiché dans les statistiques</label>
@@ -562,8 +598,8 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
 
 <script>
 // ================= Version =================
-const APP_VERSION = '0.17.1 bêta';
-const APP_DATE = '26 novembre 2026';
+const APP_VERSION = '0.20 bêta';
+const APP_DATE = '30 novembre 2026';
 
 const $ = id => document.getElementById(id);
 $('verChip').textContent = 'v' + APP_VERSION;
@@ -1392,6 +1428,7 @@ let trip=null, tripClock=null;
 $('btnStart').onclick = () => { if (!trip) startTrip(); };
 
 function startTrip(){
+  wxLiveTry = 0;
   maintDueAtStart = new Set(maintItems(bikeById(currentBike)).filter(x => maintStatus(x, bikeById(currentBike)).due).map(x => x.id));
   trip = { id:Date.now(), start:Date.now(), rows:[], points:[], gpsDist:0, vmax:0,
            socStart:num(state.soc), odoStart:num(state.total), inProgress:true, appVersion:APP_VERSION, bikeId:currentBike };
@@ -1465,12 +1502,39 @@ function record(){
   if (trip.rows.length % 15 === 0) dbPut(trip);
 }
 
+// Météo du cockpit : relevé Open-Meteo à ta position, rafraîchi toutes les 10 min ou après 3 km
+let wxLiveTry = 0;
+function liveWx(){
+  if (!trip || Date.now() - wxLiveTry < 60000) return;
+  wxLiveTry = Date.now();
+  const w = lsGet('fiido_wx', null), p = fix || lastPos;
+  if (w) drawLiveWx(w);
+  const stale = !w || Date.now() - w.t > 10 * 60000 || (p && haversine(w, p) > 3000);
+  if (stale && navigator.onLine) getWx(true).then(drawLiveWx).catch(() => {});
+}
+function drawLiveWx(w){
+  const now = Date.now(), h = now - w.t > 45 * 60000 ? wxAt(w, now) : w.now;
+  $('cTemp').innerHTML = `${fr(h.temp, 0)}<small> °C</small>`;
+  const rainSoon = w.hours.find(x => x.t + 3600000 > now && x.t < now + 3600000 && ((x.prob ?? 0) >= 50 || x.rain >= 0.3));
+  $('cWx').textContent = rainSoon && !(h.code >= 51) ? `Pluie ${hhmm(Math.max(now, rainSoon.t))}` : wxLabel(h.code) + (h.gust >= 40 ? ` · rafales ${Math.round(h.gust)}` : '');
+}
 function updateCockpit(){
   if (!trip) return;
   const s = summarize(trip, Date.now(), num(state.soc), num(state.total));
   const soc = num(state.soc);
-  $('cSpeed').textContent = connected() && state.speed != null ? fr(num(state.speed))
-    : fix && fix.gspeed != null && Date.now() - fix.t < 5000 ? fr(fix.gspeed * 3.6) : '—';
+  // vitesse : compteur du vélo et/ou GPS (vitesse Doppler, fiable si position récente et précise)
+  const vBike = connected() && state.speed != null ? num(state.speed) : null;
+  const gOk = fix && fix.gspeed != null && fix.gspeed >= 0 && Date.now() - fix.t < 4000 && (fix.acc ?? 99) <= 25;
+  const vGps = gOk ? (fix.gspeed * 3.6 < 2 ? 0 : fix.gspeed * 3.6) : null;
+  const src = lsGet('fiido_speedsrc', 'both');
+  let main = src === 'bike' ? (vBike ?? vGps) : (vGps ?? vBike), unit = 'KM/H';
+  if (src === 'both'){
+    if (vGps != null && vBike != null) unit = `GPS · vélo ${fr(vBike)}`;
+    else if (vGps == null && vBike != null) unit = 'KM/H · compteur';
+  } else if (src === 'gps' && vGps == null && vBike != null) unit = 'KM/H · compteur';
+  else if (src === 'bike' && vBike == null && vGps != null) unit = 'KM/H · GPS';
+  $('cSpeed').textContent = main != null ? fr(main) : '—';
+  $('cSpeedU').textContent = unit;
   if (connState === 'lost' && lostAt) $('cConn').lastElementChild.textContent = 'Vélo perdu · ' + fmtGap(Math.round((Date.now() - lostAt)/1000));
   $('cRec').textContent = '● ' + fmtDur(s.dur);
   $('cDist').textContent = fr(s.dist);
@@ -1481,7 +1545,8 @@ function updateCockpit(){
   [...$('cBars').children].forEach((el, i) => el.classList.toggle('on', soc != null && i < Math.round(soc/10)));
   $('cBars').classList.toggle('low', soc != null && soc <= 20);
   const r = rangeKm();
-  $('cRange').innerHTML = r ? `≈ <b style="color:var(--ink)">${Math.round(r.km)} km</b> restants` : '';
+  $('cRange').innerHTML = r ? `≈ <b style="color:var(--ink)">${Math.round(r.km)} km</b> d’autonomie` : '';
+  liveWx();
   renderCtl();
   $('tbInfo').textContent = `${fr(s.dist)} km · ${fmtDur(s.dur)}`;
 }
@@ -2075,6 +2140,39 @@ $('pPrev').onclick = () => { pOff--; renderStats(); };
 $('pNext').onclick = () => { if (pOff < 0){ pOff++; renderStats(); } };
 $('sBike').onchange = () => { setFilter($('sBike').value); renderStats(); };
 
+// Km roulés sans l'appli : écart du compteur du vélo entre la fin d'un trajet et le début du suivant
+// (et entre le dernier trajet et la dernière lecture du compteur). Placés au milieu de l'intervalle.
+function offAppSegments(list){
+  const byBike = {}, out = [];
+  for (const t of list) if (t.bikeId) (byBike[t.bikeId] ??= []).push(t);
+  for (const [id, ts] of Object.entries(byBike)){
+    ts.sort((a, b) => a.start - b.start);
+    let prevEnd = null, prevT = null;
+    for (const t of ts){
+      const odos = (t.rows || []).map(r => num(r[4])).filter(x => x != null && x > 0);
+      if (!odos.length) continue;
+      const o0 = odos[0], o1 = odos[odos.length - 1], dist = t.summary?.dist || 0;
+      if (prevEnd != null){
+        const km = o0 - prevEnd;
+        if (km > 0.3 && km < 1000) out.push({bikeId: id, km, t: (prevT + t.start) / 2, from: prevT, to: t.start});
+      }
+      // si le vélo a décroché pendant le trajet, la fin du trajet se déduit de la distance (GPS)
+      prevEnd = o1 - o0 >= 0.8 * dist ? o1 : o0 + dist;
+      prevT = t.end || t.start;
+    }
+    const b = bikeById(id);
+    if (b && b.lastOdo != null && prevEnd != null){
+      const km = b.lastOdo - prevEnd;
+      if (km > 0.3 && km < 1000){
+        const seen = (b.socLog || []).filter(e => e.odo > prevEnd + 0.3).map(e => e.t);
+        const to = seen.length ? Math.max(...seen) : Date.now();
+        out.push({bikeId: id, km, t: (prevT + to) / 2, from: prevT, to, open: true});
+      }
+    }
+  }
+  return out;
+}
+const offKm = (segs, s, e) => segs.filter(x => x.t >= s && x.t < e).reduce((a, x) => a + x.km, 0);
 function renderStats(){
   const opts = filterOptions();
   $('sBike').innerHTML = opts.map(([v,l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
@@ -2092,6 +2190,8 @@ function renderStats(){
   const pEnd = ongoing ? Math.min(P.e.getTime(), P.s.getTime() + (Date.now() - R.s.getTime())) : P.e.getTime();
   const inP = all.filter(t => t.start >= P.s.getTime() && t.start < pEnd);
   const A = aggregate(inR), B = aggregate(inP);
+  const offSegs = offAppSegments(all);
+  const offA = offKm(offSegs, R.s.getTime(), R.e.getTime()), offB = offKm(offSegs, P.s.getTime(), pEnd);
   $('statsEmpty').style.display = inR.length ? 'none' : 'block';
   const prevName = ongoing ? {week:'même jour la semaine dernière', month:'même date le mois dernier', year:"même date l'an dernier"}[period]
                            : {week:'la semaine précédente', month:'le mois précédent', year:"l'année précédente"}[period];
@@ -2102,7 +2202,7 @@ function renderStats(){
   };
   const kp = (label, value, unit, [d, c] = ['', '']) => `<div class="tile" style="border-radius:16px;padding:14px"><div class="k">${label}</div><div class="v" style="font-size:26px;font-weight:700">${value}<span class="u">${unit}</span></div><div class="d" style="${c ? 'color:'+c : ''}">${d || '&nbsp;'}</div></div>`;
   $('kpis').innerHTML =
-      kp('Distance', fr(A.km), ' km', delta(A.km, B.km))
+      kp('Distance', fr(A.km + offA), ' km', offA >= 0.5 ? [`dont ${fr(offA)} km sans l’appli`, 'var(--muted)'] : delta(A.km + offA, B.km + offB))
     + kp('Trajets', A.n, '', [A.n ? `${fr(A.km/A.n)} km en moyenne` : '', ''])
     + kp('Temps en selle', fmtHM(Math.round(A.moving)), '', delta(A.moving, B.moving))
     + kp('Vitesse moy.', A.avg ? fr(A.avg) : '—', ' km/h', [A.vmax ? `max ${fr(A.vmax)} km/h` : '', ''])
@@ -2123,13 +2223,20 @@ function renderStats(){
       return {s, e, label: s.toLocaleDateString('fr-FR',{month:'narrow'})}; });
     $('barsTitle').textContent = 'Kilomètres par mois'; $('barsSub').textContent = '12 derniers mois';
   }
-  const vals = buckets.map(b => all.filter(t => t.start >= b.s.getTime() && t.start < b.e.getTime()).reduce((a,t)=>a+t.summary.dist,0));
+  const vals0 = buckets.map(b => all.filter(t => t.start >= b.s.getTime() && t.start < b.e.getTime()).reduce((a,t)=>a+t.summary.dist,0));
+  const offs = buckets.map(b => offKm(offSegs, b.s.getTime(), b.e.getTime()));
+  const vals = vals0.map((v, i) => v + offs[i]);
   const showGoal = goal && buckets.length === 8;
   const max = Math.max(1, ...vals, showGoal ? goal : 0);
   const cols = `repeat(${buckets.length}, minmax(0,1fr))`;
   $('bars').style.gridTemplateColumns = cols; $('barsLbl').style.gridTemplateColumns = cols;
   $('bars').innerHTML = (showGoal ? `<div class="goal" style="bottom:${(100*goal/max*0.8).toFixed(1)}%"></div>` : '')
-    + vals.map((v, i) => `<div class="col"><b>${v >= 0.05 ? Math.round(v) : ''}</b><i style="height:${(80*v/max).toFixed(1)}%;${i === vals.length-1 ? 'background:var(--accent)' : showGoal && v >= goal ? 'background:#4A7D74' : ''}"></i></div>`).join('');
+    + vals.map((v, i) => {
+        const base = i === vals.length-1 ? 'var(--accent)' : showGoal && v >= goal ? '#4A7D74' : '#3A4A55';
+        const offP = v > 0 ? (100 * offs[i] / v).toFixed(1) : 0;   // partie hachurée en haut = km sans l'appli
+        const bg = offs[i] >= 0.05 ? `background:linear-gradient(to bottom, transparent ${offP}%, ${base} ${offP}%), repeating-linear-gradient(135deg, ${base} 0 3px, transparent 3px 6px)` : (base !== '#3A4A55' ? `background:${base}` : '');
+        return `<div class="col"><b>${v >= 0.05 ? Math.round(v) : ''}</b><i style="height:${(80*v/max).toFixed(1)}%;${bg}"></i></div>`; }).join('');
+  $('barsSub').textContent += offs.some(x => x >= 0.05) ? ' · hachuré : sans l’appli' : '';
   $('barsLbl').innerHTML = buckets.map(b => `<span>${b.label}</span>`).join('');
 
   // ---- Régularité (12 semaines) et séries
@@ -2349,6 +2456,7 @@ function renderSettings(){
       <div class="row" style="gap:4px"><button class="btn" data-rename="${esc(b.id)}">Renommer</button><button class="btn danger" data-delbike="${esc(b.id)}" aria-label="Supprimer ${esc(b.name)}">✕</button></div></div>${panel}`;
   }).join('') : '<div class="muted sm">Aucun vélo pour l\'instant. Connectez-vous à un vélo depuis l\'onglet Rouler pour l\'ajouter.</div>';
   $('goal').value = lsGet('fiido_goal', '') || '';
+  $('speedSrc').value = lsGet('fiido_speedsrc', 'both');
   setStatus('syncStatus', syncInfo.text, syncInfo.state==='ok'?'ok':syncInfo.state==='err'?'err':'');
   if (!configured()) $('syncCfg').open = true;
 }
@@ -2364,6 +2472,7 @@ $('bikeList').onclick = async e => {
     await deleteBike(b.dataset.delok, v.startsWith('move:') ? 'move' : v, v.startsWith('move:') ? v.slice(5) : null);
   }
 };
+$('speedSrc').onchange = () => lsSet('fiido_speedsrc', $('speedSrc').value);
 $('goal').onchange = () => { const v = num($('goal').value); lsSet('fiido_goal', v && v > 0 ? v : ''); };
 
 // ================= Guidage GPS =================
@@ -2788,8 +2897,8 @@ function renderNav(){
   $('btnNavCockpit').setAttribute('aria-label', on ? 'Arrêter le guidage' : 'Choisir une destination');
   $('btnNavCockpit').classList.toggle('active', on);
   $('navCardSub').textContent = on ? 'Guidage en cours vers ' + nav.dest.name : '';
-  if (!on){ $('navNext').className = 'navnext'; return; }
-  if (nav.arrivedAt){ $('navNext').className = 'navnext';
+  if (!on){ $('navNext').className = 'navnext'; $('navEta').classList.remove('on'); return; }
+  if (nav.arrivedAt){ $('navNext').className = 'navnext'; $('navEta').classList.remove('on');
     $('navIco').innerHTML = navIcon('arrive'); $('navDist').textContent = 'Arrivé';
     $('navTxt').textContent = nav.dest.name; $('navSub').textContent = 'Vous êtes arrivé à destination.';
     return;
@@ -2808,7 +2917,12 @@ function renderNav(){
   $('navTxt').textContent = s ? s.text : 'Suivez l’itinéraire';
   const rem = nav.remaining ?? nav.route.distance;
   const eta = new Date(Date.now() + rem / 1000 / refSpeed() * 3600000).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
-  $('navSub').textContent = `${nav.dest.name} · ${fmtNavDist(rem)} · arrivée vers ${eta}`;
+  $('navSub').textContent = nav.dest.name;
+  const left = Math.max(0, Math.round(rem / 1000 / refSpeed() * 60));
+  $('navEta').classList.add('on');
+  $('etaTime').textContent = eta;
+  $('etaLeft').textContent = left >= 60 ? `${Math.floor(left/60)} h ${String(left%60).padStart(2,'0')}` : `${left} min`;
+  $('etaDist').textContent = fmtNavDist(rem);
 }
 
 // ================= Température extérieure (Open-Meteo, gratuit, sans clé) =================

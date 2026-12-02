@@ -202,6 +202,11 @@ body.cockpit .tabbar{display:none}
 .routes{display:flex;flex-direction:column;gap:8px}
 .when{display:flex;flex-direction:column;gap:8px}
 #whenSeg{grid-template-columns:repeat(3,minmax(0,1fr))}
+#whenRep{display:flex;flex-direction:column;gap:6px}
+#whenRep .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+#whenRep .days button{all:unset;box-sizing:border-box;text-align:center;min-height:40px;line-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--s1);color:var(--muted);font-weight:600;cursor:pointer}
+#whenRep .days button.on{background:var(--accent);border-color:var(--accent);color:#0B0E10}
+#whenRep .days button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #whenAt{color-scheme:dark;font-family:var(--num);font-size:17px}
 .rtc .eta small{display:block;font-size:11px;color:var(--muted);font-weight:500;text-transform:uppercase;letter-spacing:.05em}
 .rtc{all:unset;box-sizing:border-box;display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:center;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--s1);cursor:pointer}
@@ -485,6 +490,12 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
       <div class="muted xs" id="tempTxt" style="line-height:1.5"></div>
     </div>
 
+    <div class="card" id="phoneCard" style="display:none;flex-direction:column;gap:10px">
+      <h3>Batterie du téléphone</h3>
+      <div id="phoneRows"></div>
+      <div class="muted xs" id="phoneTxt" style="line-height:1.5"></div>
+    </div>
+
     <div class="card" style="display:flex;flex-direction:column;gap:10px">
       <h3>Énergie</h3>
       <div class="grid3" id="energy"></div>
@@ -549,6 +560,7 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
         <option value="gps">GPS uniquement</option>
         <option value="bike">Compteur du vélo uniquement</option>
       </select>
+      <label class="row" style="gap:10px;margin-top:14px;align-items:flex-start;cursor:pointer"><input type="checkbox" id="lockCockpit" style="width:22px;height:22px;flex:none;margin-top:1px"><span>Afficher le cockpit sur l'écran verrouillé pendant un trajet<br><span class="muted xs">Appuie sur le bouton marche du téléphone : le cockpit s'affiche sans déverrouiller. Le reste du téléphone reste verrouillé.</span><span class="xs" id="lockState" style="display:block;color:var(--warn)"></span></span></label>
       <label class="row" style="gap:10px;margin-top:14px;align-items:flex-start;cursor:pointer"><input type="checkbox" id="autoTrip" style="width:22px;height:22px;flex:none;margin-top:1px"><span>Démarrer et arrêter les trajets automatiquement</span></label>
       <label for="autoStopMin">Arrêt automatique après une immobilité de</label>
       <select id="autoStopMin"><option value="3">3 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option></select>
@@ -603,6 +615,11 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
       <div class="when">
         <div class="seg" id="whenSeg" role="radiogroup" aria-label="Quand partir"><button data-w="now">Maintenant</button><button data-w="depart">Partir à</button><button data-w="arrive">Arriver à</button></div>
         <input type="datetime-local" id="whenAt" hidden aria-label="Date et heure">
+        <div id="whenRep" hidden>
+          <div class="row between"><span class="muted xs" style="text-transform:uppercase;letter-spacing:.06em">Répéter chaque</span><button class="link xs" id="repWeek">Jours de semaine</button></div>
+          <div class="days" role="group" aria-label="Jours de répétition"><button data-d="1" aria-label="lundi">L</button><button data-d="2" aria-label="mardi">M</button><button data-d="3" aria-label="mercredi">M</button><button data-d="4" aria-label="jeudi">J</button><button data-d="5" aria-label="vendredi">V</button><button data-d="6" aria-label="samedi">S</button><button data-d="0" aria-label="dimanche">D</button></div>
+          <div class="muted xs" id="repTxt">Aucun jour choisi : trajet unique.</div>
+        </div>
       </div>
       <div class="routes" id="navRoutes" role="radiogroup" aria-label="Itinéraires proposés"></div>
       <div id="navRange"></div>
@@ -622,7 +639,7 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
 
 <script>
 // ================= Version =================
-const APP_VERSION = '0.23 bêta';
+const APP_VERSION = '0.25 bêta';
 const APP_DATE = '2 décembre 2026';
 
 const $ = id => document.getElementById(id);
@@ -863,7 +880,7 @@ async function forceReconnect(){
   onDisconnected();
 }
 function heartbeat(){
-  autoStopCheck();
+  autoStopCheck(); phoneSample();
   if (!trip){ if (connected() && Date.now() - lastPoll > 1900) rotation(); return; }
   if (connected()){
     if (Date.now() - lastFrameAt > 15000 && Date.now() - lastReconnTry > 15000) forceReconnect();
@@ -1061,19 +1078,20 @@ let map=null, line=null, marker=null, follow=true;
 function ensureMap(){
   if (map || !window.L) return !!map;
   sizeMap();
-  map = L.map('map', {zoomControl:false, attributionControl:false});
+  // zoom à deux doigts centré sur ta position : la carte peut rester tournée pendant le zoom
+  map = L.map('map', {zoomControl:false, attributionControl:false, touchZoom:'center', doubleClickZoom:'center', scrollWheelZoom:'center'});
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19}).addTo(map);
   line = L.polyline([], {color:'#2DD4BF', weight:5}).addTo(map);
   marker = L.marker([0,0], {interactive:false, zIndexOffset:1000, icon: L.divIcon({className:'', iconSize:[34,34], iconAnchor:[17,17],
     html:'<div class="mearrow"><svg id="meArrow" width="30" height="30" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#60A5FA" stroke="#fff" stroke-width="2.5"/><path d="M12 5.5l4.5 11-4.5-2.6-4.5 2.6z" fill="#fff"/></svg></div>'})});
+  // en mode « sens de la marche », la carte ne se fait pas glisser : elle reste centrée sur toi et orientée
   map.on('dragstart', () => { setFollow(false); });
   map.on('zoomstart', () => { if (!follow) setFollow(false); });      // relance le délai de 15 s
-  // toucher la carte tournée : on la remet au nord tout de suite, sinon le glisser partirait de travers
-  $('map').parentElement.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; if (rotActive()){ setFollow(false, true); } }, true);
   window.addEventListener('resize', () => { if (map){ sizeMap(); map.invalidateSize(); } });
   // appui long (ou clic droit) sur la carte : choisir ce point comme destination
-  map.on('contextmenu', e => { vibrate(30); openNavSheet(); openPick({lat: e.latlng.lat, lon: e.latlng.lng}); });
+  map.on('contextmenu', e => { vibrate(30); const ll = rotatedLatLng(e); openNavSheet(); openPick({lat: ll.lat, lon: ll.lng}); });
   map.setView([45.76, 4.84], 13);
+  if (headUp) map.dragging.disable();
   return true;
 }
 function showOnMap(f){
@@ -1092,6 +1110,14 @@ function sizeMap(){
   c.style.setProperty('--d', Math.ceil(Math.hypot(w, h)) + 'px');
 }
 const rotActive = () => headUp && follow && heading != null;
+// Point touché sur la carte tournée : on annule la rotation pour retrouver le bon endroit
+function rotatedLatLng(e){
+  const oe = e.originalEvent, t = oe && (oe.touches && oe.touches[0] || oe.changedTouches && oe.changedTouches[0] || oe);
+  if (!t || !shownRot || t.clientX == null) return e.latlng;
+  const box = $('map').parentElement.getBoundingClientRect(), cx = box.left + box.width / 2, cy = box.top + box.height / 2;
+  const r = -shownRot * Math.PI / 180, dx = t.clientX - cx, dy = t.clientY - cy, D = $('map').offsetWidth;
+  return map.containerPointToLatLng([D / 2 + dx * Math.cos(r) - dy * Math.sin(r), D / 2 + dx * Math.sin(r) + dy * Math.cos(r)]);
+}
 // Cap : celui du GPS quand on roule (> 5 km/h), sinon calculé entre deux positions distantes de 12 m
 function updateHeading(f, gpsHeading){
   const v = f.gspeed != null ? f.gspeed * 3.6 : null;
@@ -1117,6 +1143,7 @@ function applyRotation(snap=false){
   // la flèche indique toujours le cap réel ; la boussole indique le nord
   const a = document.getElementById('meArrow'); if (a) a.style.transform = `rotate(${heading ?? 0}deg)`;
   const cb = $('btnCompass'); cb.querySelector('svg').style.transform = `rotate(${shownRot}deg)`;
+  if (map){ if (headUp) map.dragging.disable(); else map.dragging.enable(); }
   cb.classList.toggle('on', headUp);
   cb.setAttribute('aria-label', headUp ? 'Carte orientée dans le sens de la marche : toucher pour mettre le nord en haut' : 'Nord en haut : toucher pour orienter la carte dans le sens de la marche');
 }
@@ -1135,7 +1162,7 @@ function lookAhead(f){
 }
 $('btnCompass').onclick = () => {
   headUp = !headUp; lsSet('fiido_headup2', headUp);
-  if (headUp) follow = true;
+  if (headUp){ follow = true; clearTimeout(followTimer); }
   applyRotation();
   if (fix && map) map.panTo(lookAhead(fix), {animate:true});
 };
@@ -1456,7 +1483,7 @@ let trip=null, tripClock=null;
 $('btnStart').onclick = () => { if (!trip) startTrip(); };
 
 function startTrip(auto=false, startAt=null){
-  wxLiveTry = 0; lastMoveAt = Date.now(); autoWarned = false;
+  wxLiveTry = 0; phoneT = 0; visT = Date.now(); visOn = document.visibilityState === 'visible'; lastMoveAt = Date.now(); autoWarned = false;
   maintDueAtStart = new Set(maintItems(bikeById(currentBike)).filter(x => maintStatus(x, bikeById(currentBike)).due).map(x => x.id));
   const t0 = startAt || Date.now();
   trip = { id:t0, start:t0, autoStart: auto || undefined, rows:[], points:[], gpsDist:0, vmax:0,
@@ -1471,6 +1498,7 @@ function startTrip(auto=false, startAt=null){
   showScreen('ride');
   ensureMap();
   log(auto ? 'Trajet démarré automatiquement' : 'Trajet démarré');
+  phoneSample(true); lockCockpit(true);
 }
 
 async function stopTrip(auto=false){
@@ -1480,6 +1508,7 @@ async function stopTrip(auto=false){
   if (lostAt) clearLost();
   if (nav) navEnd();
   banner('autoStop', ''); autoCancelNotif();
+  phoneSample(true, t); visTally(t); lockCockpit(false);
   // l'attente à la fin (arrêt automatique, ou oubli d'arrêter le trajet) est retirée
   let end = Date.now(), socEnd = num(state.soc), odoEnd = num(state.total);
   if (lastMoveAt > t.start && end - lastMoveAt > 120000){
@@ -1518,6 +1547,55 @@ function trimIdleTail(t, end){
   for (let i = 1; i < t.points.length; i++) t.gpsDist += haversine(t.points[i-1], t.points[i]);
   const last = t.rows[t.rows.length - 1];
   return {soc: last ? num(last[2]) : null, odo: last ? num(last[4]) : null};
+}
+
+// ================= Batterie du téléphone pendant les trajets =================
+// Niveau relevé (API Batterie du navigateur) au départ, toutes les minutes et à l'arrivée, avec la part de temps écran allumé.
+let phoneBat = null, phoneT = 0, visT = 0, visOn = true;
+if (navigator.getBattery) navigator.getBattery().then(b => { phoneBat = b; b.addEventListener('chargingchange', () => phoneSample(true)); }).catch(() => {});
+function phoneSample(force=false, t=trip){
+  if (!t || !phoneBat) return;
+  if (!force && Date.now() - phoneT < 60000) return;
+  phoneT = Date.now();
+  (t.phone ??= []).push({t: Date.now(), l: Math.round(phoneBat.level * 100), c: phoneBat.charging ? 1 : 0});
+}
+function visTally(t=trip){
+  if (!t) return;
+  if (visOn) t.screenOn = (t.screenOn || 0) + Math.round((Date.now() - visT) / 1000);
+  visT = Date.now(); visOn = document.visibilityState === 'visible';
+}
+document.addEventListener('visibilitychange', () => { if (trip) visTally(); });
+// Consommation d'un trajet : baisses de niveau hors charge, sur la durée hors charge
+function phoneUse(t){
+  const p = t.phone || []; if (p.length < 2) return null;
+  let drop = 0, ms = 0;
+  for (let i = 1; i < p.length; i++){
+    if (p[i-1].c || p[i].c) continue;
+    drop += Math.max(0, p[i-1].l - p[i].l); ms += p[i].t - p[i-1].t;
+  }
+  if (ms < 5 * 60000) return null;
+  const dur = (t.end || Date.now()) - t.start;
+  return {drop, h: ms / 3600000, perH: drop / (ms / 3600000), from: p[0].l, to: p[p.length-1].l, charging: p.some(x => x.c),
+          screen: t.screenOn != null && dur > 0 ? Math.min(1, t.screenOn * 1000 / dur) : null};
+}
+function phoneStats(list){
+  const u = list.map(t => ({t, u: phoneUse(t)})).filter(x => x.u);
+  if (!u.length) return null;
+  const agg = arr => { const d = arr.reduce((a, x) => a + x.u.drop, 0), h = arr.reduce((a, x) => a + x.u.h, 0); return h >= 0.25 ? {perH: d / h, h, n: arr.length} : null; };
+  return { all: agg(u),
+    nav: agg(u.filter(x => x.t.navUsed)), noNav: agg(u.filter(x => !x.t.navUsed)),
+    on: agg(u.filter(x => x.u.screen != null && x.u.screen >= 0.7)), off: agg(u.filter(x => x.u.screen != null && x.u.screen <= 0.3)) };
+}
+
+// ================= Cockpit sur l'écran verrouillé =================
+// Pendant un trajet, l'app s'affiche par-dessus l'écran de verrouillage (comme une app de navigation) :
+// appuie sur le bouton marche du téléphone pour voir le cockpit sans déverrouiller. Nécessite l'appli Android 0.25 ou plus.
+let lockOk = null;
+async function lockCockpit(on){
+  if (!NATIVE) return;
+  const want = on && lsGet('fiido_lockcockpit', true) !== false;
+  try{ await Cap.nativePromise('LockScreen', 'setShow', {on: want}); lockOk = true; }
+  catch(e){ lockOk = false; if (want) log('Cockpit sur l’écran verrouillé : mets à jour l’appli Android (' + (e.message || e) + ')'); }
 }
 
 // ================= Démarrage et arrêt automatiques =================
@@ -1843,6 +1921,7 @@ async function syncAll(manual=false){
   try{
     await syncBikes();
     await syncPlaces();
+    await syncPlans();
     const local = await dbAll();
     const justSent = new Set();
     const toSend = local.filter(t=>!t.inProgress && !t.synced);
@@ -2099,9 +2178,11 @@ function renderDetail(t){
   const cov = D.coverage != null ? Math.round(100 * D.coverage) : null;
   const losses = (t.events || []).filter(e => e.type === 'lost').length;
   const src = s.bike != null && s.bike > 0.5 ? 'du compteur du vélo' : 'du GPS';
-  $('dGaps').innerHTML = gapSec >= 20
+  const pu = phoneUse(t);
+  const phoneLine = pu ? `<div class="muted xs" style="margin:-4px 0 8px">📱 Téléphone : ${pu.from} → ${pu.to} %${pu.charging ? ' (en charge par moments)' : ''} · ${fr(pu.perH, 0)} %/h${pu.screen != null ? ` · écran allumé ${Math.round(pu.screen * 100)} % du temps` : ''}${t.navUsed ? ' · avec guidage' : ''}</div>` : '';
+  $('dGaps').innerHTML = phoneLine + (gapSec >= 20
     ? `<div class="banner info" style="font-size:13px"><span>⚠ Données du vélo reçues sur ${cov} % du trajet : ${fmtGap(gapSec)} manquantes${D.gaps.length > 1 ? `, en ${D.gaps.length} fois` : ''}${losses ? ` (connexion perdue ${losses} fois)` : ''}. La distance vient ${src} ; la vitesse manquante est complétée par le GPS (courbe grise).</span></div>`
-    : cov != null && D.rows.length ? `<div class="muted xs" style="margin:-4px 0 8px">✓ Données du vélo reçues sur ${cov} % du trajet</div>` : '';
+    : cov != null && D.rows.length ? `<div class="muted xs" style="margin:-4px 0 8px">✓ Données du vélo reçues sur ${cov} % du trajet</div>` : '');
   renderDetailMap(t);
   const step = Math.max(1, Math.ceil(D.rows.length/1500));
   const sampled = D.rows.filter((_, i) => i % step === 0);
@@ -2405,6 +2486,7 @@ function renderStats(){
   $('records').innerHTML = recs.length ? recs.map(([l, t, f]) => `<button class="rec" data-open="${t.id}"><span><span class="muted sm">${l}</span><br><span class="xs" style="color:var(--dim);filter:brightness(1.6)">${day(t)}</span></span><span class="v">${f(t)}</span></button>`).join('')
     : '<div class="muted sm" style="padding:6px 0 12px">Les records apparaîtront après vos premiers trajets.</div>';
   renderTempCard(all);
+  renderPhoneCard(all);
   renderHealth();
 }
 // Autonomie selon la température extérieure (tous niveaux d'assistance confondus)
@@ -2418,6 +2500,21 @@ function tempFactor(temp, list){
   const g = list.filter(t => t.weather && t.weather.temp != null && t.weather.temp >= b[0] && t.weather.temp < b[1]);
   const mc = modeCons(g, null); if (!mc.cons) return null;
   return {f: Math.min(1.5, Math.max(0.8, mc.cons / all.cons)), phrase: b[4]};
+}
+function renderPhoneCard(all){
+  const P = phoneStats(all);
+  if (!P || !P.all){ $('phoneCard').style.display = 'none'; return; }
+  $('phoneCard').style.display = 'flex';
+  const row = (label, x, hint) => x ? `<div class="mrow" style="grid-template-columns:1fr auto auto"><span>${label}${hint ? `<span class="muted xs"> · ${hint}</span>` : ''}</span><b style="font-family:var(--num)">${fr(x.perH, 0)} %/h</b><span class="muted xs" style="text-align:right;min-width:74px">${x.n} trajet${x.n > 1 ? 's' : ''}</span></div>` : '';
+  $('phoneRows').innerHTML = row('Moyenne pendant les trajets', P.all, fmtHM(Math.round(P.all.h * 3600)))
+    + row('Avec guidage', P.nav) + row('Sans guidage', P.noNav)
+    + row('Écran surtout allumé', P.on) + row('Écran surtout éteint', P.off);
+  const full = 100 / Math.max(1, P.all.perH);
+  let txt = `Ton téléphone perd en moyenne ${fr(P.all.perH, 0)} % de batterie par heure de trajet : chargé à 100 %, il tiendrait environ ${fmtHM(Math.round(full * 3600))} de vélo. `;
+  if (P.on && P.off && P.on.perH > P.off.perH * 1.3) txt += `L'écran allumé coûte le plus : ${fr(P.on.perH, 0)} %/h contre ${fr(P.off.perH, 0)} %/h écran éteint. Baisser la luminosité ou éteindre l'écran entre deux consignes aide beaucoup. `;
+  else if (P.nav && P.noNav && P.nav.perH > P.noNav.perH * 1.2) txt += `Le guidage ajoute environ ${fr(P.nav.perH - P.noNav.perH, 0)} %/h (écran allumé, carte). `;
+  txt += 'Mesure de tout le téléphone pendant les trajets (GPS, Bluetooth, écran, autres apps), hors périodes de charge.';
+  $('phoneTxt').textContent = txt;
 }
 function renderTempCard(all){
   const BANDS = TEMP_BANDS;
@@ -2546,6 +2643,8 @@ function renderSettings(){
   $('goal').value = lsGet('fiido_goal', '') || '';
   $('speedSrc').value = lsGet('fiido_speedsrc', 'both');
   $('autoTrip').checked = autoTripOn();
+  $('lockCockpit').checked = lsGet('fiido_lockcockpit', true) !== false;
+  $('lockState').textContent = !NATIVE ? 'Uniquement dans l’appli Android.' : lockOk === false ? 'Nécessite la nouvelle version de l’appli Android (à recompiler).' : '';
   $('autoStopMin').value = String(lsGet('fiido_autostop', 5));
   setStatus('syncStatus', syncInfo.text, syncInfo.state==='ok'?'ok':syncInfo.state==='err'?'err':'');
   if (!configured()) $('syncCfg').open = true;
@@ -2563,6 +2662,7 @@ $('bikeList').onclick = async e => {
   }
 };
 $('speedSrc').onchange = () => lsSet('fiido_speedsrc', $('speedSrc').value);
+$('lockCockpit').onchange = () => { lsSet('fiido_lockcockpit', $('lockCockpit').checked); if (trip) lockCockpit(true); };
 $('autoTrip').onchange = () => { lsSet('fiido_autotrip', $('autoTrip').checked); renderRide(); };
 $('autoStopMin').onchange = () => lsSet('fiido_autostop', +$('autoStopMin').value);
 $('goal').onchange = () => { const v = num($('goal').value); lsSet('fiido_goal', v && v > 0 ? v : ''); };
@@ -2737,7 +2837,7 @@ function rememberPos(f){ if (!lastPos || Date.now() - (lastPos.t || 0) > 60000){
 function openNavSheet(){
   $('navSheet').classList.add('on'); document.body.style.overflow = 'hidden';
   $('navQ').value = ''; $('navResults').innerHTML = ''; $('navPreview').hidden = true; plan = null; closePick();
-  when = {mode: 'now', at: null}; renderWhen();
+  when = {mode: 'now', at: null, days: []}; renderWhen();
   renderFavs(); setTimeout(() => $('navQ').focus(), 50);
 }
 function closeNavSheet(){ $('navSheet').classList.remove('on'); document.body.style.overflow = ''; }
@@ -2796,7 +2896,7 @@ async function planTo(dest){
   }
 }
 // ---- Quand partir : maintenant, partir à une heure, ou arriver à une heure
-let when = {mode: 'now', at: null};
+let when = {mode: 'now', at: null, days: []};
 function routeTimes(rt){
   const min = routeMinutes(rt);
   if (when.mode === 'arrive') return {min, arr: when.at, dep: when.at - min * 60000};
@@ -2812,9 +2912,13 @@ function toLocalInput(t){ const d = new Date(t), p = n => String(n).padStart(2, 
 function renderWhen(){
   $('whenSeg').querySelectorAll('button').forEach(b => { const on = b.dataset.w === when.mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   $('whenAt').hidden = when.mode === 'now';
+  $('whenRep').hidden = when.mode === 'now';
+  $('whenRep').querySelectorAll('[data-d]').forEach(b => { const on = when.days.includes(+b.dataset.d); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  $('repTxt').textContent = when.days.length ? `Chaque ${daysLabel(when.days)} à ${when.at ? hhmm(when.at) : '—'} (${when.mode === 'arrive' ? 'arrivée' : 'départ'}).` : 'Aucun jour choisi : trajet unique.';
   if (when.at) $('whenAt').value = toLocalInput(when.at);
   const later = when.mode !== 'now';
   $('navPlan').hidden = !later || !plan;
+  $('navPlan').textContent = when.days.length ? 'Programmer ce trajet répété' : 'Programmer ce trajet';
   $('navGo').classList.toggle('primary', !later);
 }
 function whenChanged(){
@@ -2827,35 +2931,93 @@ $('whenSeg').onclick = e => {
   if (when.mode !== 'now' && !when.at){ const d = new Date(Date.now() + 30 * 60000); d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0); when.at = d.getTime(); }
   whenChanged();
 };
+$('whenRep').onclick = e => {
+  const b = e.target.closest('[data-d]'); if (!b) return;
+  const d = +b.dataset.d; when.days = when.days.includes(d) ? when.days.filter(x => x !== d) : [...when.days, d];
+  renderWhen();
+};
+$('repWeek').onclick = () => { when.days = [1, 2, 3, 4, 5]; renderWhen(); };
 $('whenAt').onchange = () => { const t = new Date($('whenAt').value).getTime(); if (!isNaN(t)){ when.at = t; whenChanged(); } };
 
-// ---- Trajets programmés (rappel 10 min avant le départ)
-function plans(){ return lsGet('fiido_plans', []).filter(p => p.arr > Date.now() - 2 * 3600000); }
+// ---- Trajets programmés : uniques ou répétés certains jours, synchronisés via GitHub (plans.json)
+// Un trajet : {id, dest, mode:'depart'|'arrive', at (trajet unique) ou days + time 'HH:MM' (répété), min, km, via, updatedAt}
+const DAYN = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
+function daysLabel(days){
+  const d = [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  if (d.length === 7) return 'jour';
+  if (d.join() === '1,2,3,4,5') return 'jour de semaine (lun.–ven.)';
+  if (d.join() === '6,0') return 'week-end';
+  return d.map(x => DAYN[x]).join(', ');
+}
+function allPlans(){
+  // anciens trajets (0.23) : {dep, arr} sans « at »
+  return lsGet('fiido_plans', []).map(p => p.at || p.days || p.deleted ? p : {...p, at: p.mode === 'arrive' ? p.arr : p.dep, days: [], updatedAt: p.created || 0});
+}
+function storePlans(list){ lsSet('fiido_plans', list); }
+// Prochaine occurrence {dep, arr} encore à venir (ou en cours) d'un trajet programmé
+function nextOcc(p, from = Date.now()){
+  const occ = target => p.mode === 'arrive' ? {arr: target, dep: target - p.min * 60000} : {dep: target, arr: target + p.min * 60000};
+  if (!p.days || !p.days.length) return p.at ? occ(p.at) : null;
+  const [h, m] = p.time.split(':').map(Number);
+  for (let i = 0; i < 8; i++){
+    const d = new Date(from); d.setDate(d.getDate() + i); d.setHours(h, m, 0, 0);
+    if (!p.days.includes(d.getDay())) continue;
+    const o = occ(d.getTime());
+    if (o.arr > from) return o;
+  }
+  return null;
+}
+function plans(){
+  return allPlans().filter(p => !p.deleted).map(p => ({...p, next: nextOcc(p)}))
+    .filter(p => p.next && (p.days && p.days.length ? true : p.next.arr > Date.now() - 2 * 3600000))
+    .sort((a, b) => a.next.dep - b.next.dep);
+}
 async function schedulePlan(){
   if (!plan) return;
-  const T = routeTimes(plan.route), rt = plan.route;
-  if (T.dep < Date.now() + 60000){ alert('L’heure de départ est déjà passée : choisis un horaire plus tard.'); return; }
-  const id = 1000 + Math.floor(Math.random() * 900000);
-  let wxTxt = '';
-  try{ const w = await getWx(); if (T.dep < w.hours[w.hours.length-1].t){ const h = wxAt(w, T.dep); wxTxt = ` Météo prévue : ${fr(h.temp, 0)} °C${h.prob != null ? `, pluie ${h.prob} %` : ''}.`; } }catch(e){}
+  const T = routeTimes(plan.route), rt = plan.route, rep = when.days.length > 0;
+  if (!rep && T.dep < Date.now() + 60000){ alert('L’heure de départ est déjà passée : choisis un horaire plus tard.'); return; }
+  const id = 1000 + Math.floor(Math.random() * 190000);
+  const target = when.mode === 'arrive' ? T.arr : T.dep, td = new Date(target);
   const p = {id, dest: {name: plan.dest.name, sub: plan.dest.sub || '', lat: plan.dest.lat, lon: plan.dest.lon}, mode: when.mode,
-             dep: T.dep, arr: T.arr, min: T.min, km: rt.distance / 1000, via: rt.via || [], created: Date.now()};
-  lsSet('fiido_plans', [...plans(), p].sort((a, b) => a.dep - b.dep));
-  if (NATIVE){
-    try{ await Cap.nativePromise('LocalNotifications', 'requestPermissions', {}); }catch(e){}
-    Cap.nativePromise('LocalNotifications', 'schedule', {notifications: [{id, title: `Départ dans 10 min : ${p.dest.name}`,
-      body: `Pars à ${hhmm(T.dep)} pour arriver vers ${hhmm(T.arr)} (${T.min} min, ${fr(p.km, 1)} km).${wxTxt}`,
-      schedule: {at: new Date(Math.max(Date.now() + 5000, T.dep - 10 * 60000)).toISOString(), allowWhileIdle: true}, extra: {planId: id}}]})
-      .catch(e => log('Notification : ' + (e.message || e)));
-  }
-  log(`Trajet programmé : ${p.dest.name}, départ ${dayLabel(T.dep)}${hhmm(T.dep)}`);
+             min: T.min, km: rt.distance / 1000, via: rt.via || [], updatedAt: Date.now(),
+             ...(rep ? {days: [...when.days], time: `${String(td.getHours()).padStart(2,'0')}:${String(td.getMinutes()).padStart(2,'0')}`} : {at: target, days: []})};
+  storePlans([...allPlans(), p]);
+  const n = nextOcc(p);
+  log(`Trajet programmé : ${p.dest.name}, ${rep ? 'chaque ' + daysLabel(p.days) : ''} départ ${n ? dayLabel(n.dep) + hhmm(n.dep) : ''}`);
   vibrate(30); closeNavSheet(); renderPlans();
+  await schedulePlanNotifs(true);
+  syncAll();
+}
+// Notifications 10 min avant chaque départ ; les trajets répétés utilisent la répétition hebdomadaire d'Android
+const notifIdsFor = p => p.days && p.days.length ? p.days.map(w => p.id * 10 + w) : [p.id * 10 + 9];
+async function schedulePlanNotifs(ask=false){
+  if (!NATIVE) return;
+  const old = lsGet('fiido_plannotifs', []);
+  if (old.length) try{ await Cap.nativePromise('LocalNotifications', 'cancel', {notifications: old.map(id => ({id}))}); }catch(e){}
+  if (ask) try{ await Cap.nativePromise('LocalNotifications', 'requestPermissions', {}); }catch(e){}
+  const list = [];
+  for (const p of plans()){
+    const title = `Départ dans 10 min : ${p.dest.name}`;
+    if (p.days && p.days.length){
+      for (const w of p.days){
+        // départ ce jour-là (peut tomber la veille si l'arrivée est juste après minuit), moins 10 min
+        const [h, m] = p.time.split(':').map(Number), d = new Date(2026, 0, 4 + w, h, m);   // 4 janv. 2026 = dimanche
+        const dep = p.mode === 'arrive' ? d.getTime() - p.min * 60000 : d.getTime(), at = new Date(dep - 10 * 60000);
+        list.push({id: p.id * 10 + w, title, body: `Pars à ${hhmm(dep)} pour arriver vers ${hhmm(dep + p.min * 60000)} (${p.min} min, ${fr(p.km, 1)} km).`,
+          schedule: {on: {weekday: at.getDay() + 1, hour: at.getHours(), minute: at.getMinutes()}, allowWhileIdle: true}, extra: {planId: p.id}});
+      }
+    } else if (p.next.dep - 10 * 60000 > Date.now() - 60000){
+      list.push({id: p.id * 10 + 9, title, body: `Pars à ${hhmm(p.next.dep)} pour arriver vers ${hhmm(p.next.arr)} (${p.min} min, ${fr(p.km, 1)} km).`,
+        schedule: {at: new Date(Math.max(Date.now() + 5000, p.next.dep - 10 * 60000)).toISOString(), allowWhileIdle: true}, extra: {planId: p.id}});
+    }
+  }
+  if (list.length) try{ await Cap.nativePromise('LocalNotifications', 'schedule', {notifications: list}); }catch(e){ log('Notification : ' + (e.message || e)); }
+  lsSet('fiido_plannotifs', list.map(n => n.id));
 }
 $('navPlan').onclick = schedulePlan;
 function deletePlan(id){
-  lsSet('fiido_plans', plans().filter(p => p.id !== id));
-  if (NATIVE) Cap.nativePromise('LocalNotifications', 'cancel', {notifications: [{id}]}).catch(() => {});
-  renderPlans();
+  storePlans(allPlans().map(p => p.id === id ? {id, deleted: true, updatedAt: Date.now()} : p));
+  renderPlans(); schedulePlanNotifs(); syncAll();
 }
 function goPlan(id){
   const p = plans().find(x => x.id === id); if (!p) return;
@@ -2867,15 +3029,35 @@ function renderPlans(){
   const w = lsGet('fiido_wx', null);
   box.innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:12px"><h3>Trajets programmés</h3>
     ${ps.map(p => {
-      const h = w && p.dep < w.hours[w.hours.length-1].t ? wxAt(w, p.dep) : null, late = p.dep < Date.now();
+      const n = p.next, h = w && n.dep < w.hours[w.hours.length-1].t ? wxAt(w, n.dep) : null, late = n.dep < Date.now();
+      const rep = p.days && p.days.length;
       return `<div class="row between" style="gap:10px;align-items:center"><div style="min-width:0">
-        <div class="sm"><b>${late ? 'Départ prévu ' : ''}${dayLabel(p.dep) || (late ? '' : 'aujourd’hui ')}${hhmm(p.dep)}</b> → ${esc(p.dest.name)}</div>
-        <div class="muted xs">arrivée ${hhmm(p.arr)} · ${p.min} min · ${fr(p.km, 1)} km${h ? ` · ${fr(h.temp, 0)} °C${h.prob != null ? `, pluie ${h.prob} %` : ''}` : ''}</div></div>
+        <div class="sm"><b>${late ? 'Départ prévu ' : ''}${dayLabel(n.dep) || (late ? '' : 'aujourd’hui ')}${hhmm(n.dep)}</b> → ${esc(p.dest.name)}</div>
+        <div class="muted xs">${rep ? `<span style="color:var(--accent)">↻ chaque ${esc(daysLabel(p.days))}</span> · ` : ''}arrivée ${hhmm(n.arr)} · ${p.min} min · ${fr(p.km, 1)} km${h ? ` · ${fr(h.temp, 0)} °C${h.prob != null ? `, pluie ${h.prob} %` : ''}` : ''}</div></div>
         <span class="row" style="gap:4px;flex:none"><button class="btn" data-pgo="${p.id}">Y aller</button><button class="btn" data-pdel="${p.id}" aria-label="Supprimer le trajet programmé vers ${esc(p.dest.name)}">✕</button></span></div>`; }).join('')}
-    <div class="muted xs">Une notification te prévient 10 min avant le départ.</div></div>`;
+    <div class="muted xs">${NATIVE ? 'Une notification te prévient 10 min avant chaque départ.' : 'Les rappels s’affichent sur le téléphone, 10 min avant chaque départ.'}</div></div>`;
   box.onclick = e => { const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.pgo) goPlan(+b.dataset.pgo);
-    if (b.dataset.pdel && confirm('Supprimer ce trajet programmé ?')) deletePlan(+b.dataset.pdel); };
+    if (b.dataset.pdel){ const p = ps.find(x => x.id === +b.dataset.pdel);
+      if (confirm(p && p.days && p.days.length ? `Supprimer ce trajet répété (chaque ${daysLabel(p.days)}) ?` : 'Supprimer ce trajet programmé ?')) deletePlan(+b.dataset.pdel); } };
+}
+// Synchronisation des trajets programmés (fichier plans.json du dépôt de données)
+async function syncPlans(){
+  const r = await gh('/contents/plans.json');
+  let remote = [], sha = null;
+  if (r.ok){ const j = await r.json(); sha = j.sha; try{ remote = JSON.parse(fromB64(j.content)); }catch(e){} }
+  else if (r.status !== 404) throw new Error(ghError(r));
+  const m = new Map(remote.map(p => [p.id, p]));
+  for (const p of allPlans()){ const o = m.get(p.id); if (!o || (p.updatedAt||0) >= (o.updatedAt||0)) m.set(p.id, p); }
+  // ménage : trajets uniques passés depuis plus d'une semaine, suppressions de plus de 60 jours
+  const keep = p => p.deleted ? Date.now() - (p.updatedAt||0) < 60 * 864e5 : (p.days && p.days.length) || (p.at || 0) > Date.now() - 7 * 864e5;
+  const byId = (a,b) => a.id - b.id, merged = [...m.values()].filter(keep).sort(byId);
+  const changed = JSON.stringify(merged) !== JSON.stringify([...remote].sort(byId));
+  storePlans(merged); renderPlans(); schedulePlanNotifs();
+  if (changed){
+    const p = await gh('/contents/plans.json', {method:'PUT', body:{message:'Mise à jour des trajets programmés', content: toB64(JSON.stringify(merged, null, 1)), ...(sha ? {sha} : {})}});
+    if (!p.ok) throw new Error(ghError(p));
+  }
 }
 // toucher la notification ouvre directement l'itinéraire
 if (NATIVE) try{ Cap.addListener('LocalNotifications', 'localNotificationActionPerformed', ev => {
@@ -3046,10 +3228,15 @@ async function syncPlaces(){
 
 // ---- Guidage en cours
 function startNav(dest, route){
+  if (trip) trip.navUsed = true;
   nav = {dest, route, along: 0, idx: 0, off: 0, lastRoute: Date.now(), cues: {}, arrivedAt: null};
   ensureMap();
   if (map && !navLayer){ navLayer = L.layerGroup().addTo(map); }
   drawNavRoute();
+  if (heading == null && route.coords.length > 1){
+    const a = route.coords[0], b = route.coords[Math.min(route.coords.length - 1, 4)];
+    heading = bearing({lat: a[0], lon: a[1]}, {lat: b[0], lon: b[1]});
+  }
   setFollow(true);
   if (fix) navOnFix(fix); else renderNav();
   vibrate(60);

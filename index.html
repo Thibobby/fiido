@@ -199,7 +199,17 @@ body.cockpit .tabbar{display:none}
 .sheetin{max-width:560px;margin:0 auto;padding:18px 16px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
 .res{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:10px 12px;color:var(--ink);min-height:56px;margin-bottom:8px}
 .res .t{font-weight:600}.res .s{font-size:12px;color:var(--muted)}
-.pmap{position:relative;height:240px;border-radius:16px;overflow:hidden;border:1px solid var(--line);background:#12171A}
+.routes{display:flex;flex-direction:column;gap:8px}
+.rtc{all:unset;box-sizing:border-box;display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:center;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--s1);cursor:pointer}
+.rtc.on{border-color:var(--accent);background:#0F2421}
+.rtc .dot{width:12px;height:12px;border-radius:50%;background:#64748B;grid-row:span 2}
+.rtc.on .dot{background:var(--accent)}
+.rtc .t{font-family:var(--num);font-size:22px;font-weight:700;white-space:nowrap}
+.rtc .t small{font-size:13px;color:var(--muted);font-weight:500}
+.rtc .eta{font-family:var(--num);font-size:16px;font-weight:600;text-align:right}
+.rtc .s{grid-column:2 / span 2;font-size:12px;color:var(--muted)}
+.rtc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pmap{position:relative;height:min(46vh,380px);border-radius:16px;overflow:hidden;border:1px solid var(--line);background:#12171A}
 #pMap{position:absolute;inset:0}
 .pkmap{position:relative;height:min(52vh,440px);border-radius:16px;overflow:hidden;border:1px solid var(--line);background:#12171A}
 #pkMap{position:absolute;inset:0}
@@ -585,6 +595,7 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
     <div id="navPreview" hidden>
       <div class="pmap dark-tiles"><div id="pMap"></div></div>
       <div id="navSummary"></div>
+      <div class="routes" id="navRoutes" role="radiogroup" aria-label="Itinéraires proposés"></div>
       <div id="navRange"></div>
       <div class="row wrap"><button class="btn primary" id="navGo">Démarrer le guidage</button><button class="btn" id="navFav">Ajouter aux favoris</button><button class="btn" id="navAdjust">Ajuster sur la carte</button></div>
       <div class="muted xs" id="navGoHint"></div>
@@ -602,8 +613,8 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
 
 <script>
 // ================= Version =================
-const APP_VERSION = '0.21 bêta';
-const APP_DATE = '30 novembre 2026';
+const APP_VERSION = '0.22 bêta';
+const APP_DATE = '2 décembre 2026';
 
 const $ = id => document.getElementById(id);
 $('verChip').textContent = 'v' + APP_VERSION;
@@ -2653,28 +2664,45 @@ function osrmStep(st){
   else text = (DIRS[mod] || 'Continuez') + on;
   return { kind, text, name: st.name || '', type: m.type, mod, loc: m.location };
 }
-async function osrmRoute(o, d){
-  const r = await fetch(`https://routing.openstreetmap.de/routed-bike/route/v1/bike/${o.lon},${o.lat};${d.lon},${d.lat}?overview=full&geometries=geojson&steps=true`);
+async function osrmRoutes(o, d, alt=false){
+  const r = await fetch(`https://routing.openstreetmap.de/routed-bike/route/v1/bike/${o.lon},${o.lat};${d.lon},${d.lat}?overview=full&geometries=geojson&steps=true${alt ? '&alternatives=3' : ''}`);
   if (!r.ok) throw new Error('serveur d’itinéraires indisponible (' + r.status + ')');
   const j = await r.json();
   if (j.code !== 'Ok' || !j.routes || !j.routes.length) throw new Error('aucun itinéraire trouvé');
-  const rt = j.routes[0], coords = rt.geometry.coordinates.map(c => [c[1], c[0]]);
-  let from = 0;
-  const steps = (rt.legs[0].steps || []).map(osrmStep)
-    .filter(s => !((s.type === 'new name' || s.type === 'continue') && (s.mod === 'straight' || !s.mod)))   // simples changements de nom de rue
-    .map(s => { from = nearestIdx(coords, s.loc[1], s.loc[0], from); return {...s, idx: from}; });
-  return finishRoute(coords, rt.distance, rt.duration, steps, 'OpenStreetMap · FOSSGIS');
+  return j.routes.slice(0, 3).map(rt => {
+    const coords = rt.geometry.coordinates.map(c => [c[1], c[0]]);
+    let from = 0;
+    const steps = (rt.legs[0].steps || []).map(osrmStep)
+      .filter(s => !((s.type === 'new name' || s.type === 'continue') && (s.mod === 'straight' || !s.mod)))   // simples changements de nom de rue
+      .map(s => { from = nearestIdx(coords, s.loc[1], s.loc[0], from); return {...s, idx: from}; });
+    const via = [...new Set((rt.legs[0].steps || []).filter(s => s.name && s.distance > 250).sort((a, b) => b.distance - a.distance).map(s => s.name))].slice(0, 2);
+    return {...finishRoute(coords, rt.distance, rt.duration, steps, 'OpenStreetMap · FOSSGIS'), via};
+  });
 }
-async function orsRoute(o, d, key){
+async function osrmRoute(o, d){ return (await osrmRoutes(o, d))[0]; }
+async function orsRoutes(o, d, key, alt=false){
+  const body = {coordinates: [[o.lon, o.lat], [d.lon, d.lat]], language: 'fr', instructions: true, units: 'm'};
+  if (alt && haversine(o, d) < 80000) body.alternative_routes = {target_count: 3, share_factor: 0.6, weight_factor: 1.4};
   const r = await fetch('https://api.openrouteservice.org/v2/directions/cycling-electric/geojson', {
     method: 'POST', headers: {'Authorization': key, 'Content-Type': 'application/json', 'Accept': 'application/geo+json'},
-    body: JSON.stringify({coordinates: [[o.lon, o.lat], [d.lon, d.lat]], language: 'fr', instructions: true, units: 'm'})});
+    body: JSON.stringify(body)});
   if (!r.ok) throw new Error('OpenRouteService : ' + (r.status === 401 || r.status === 403 ? 'clé refusée' : 'erreur ' + r.status));
-  const f = (await r.json()).features[0], coords = f.geometry.coordinates.map(c => [c[1], c[0]]);
+  return (await r.json()).features.slice(0, 3).map(orsFeature);
+}
+async function orsRoute(o, d, key){ return (await orsRoutes(o, d, key))[0]; }
+function orsFeature(f){
+  const coords = f.geometry.coordinates.map(c => [c[1], c[0]]);
   const KIND = {0:'left',1:'right',2:'sharp-left',3:'sharp-right',4:'slight-left',5:'slight-right',6:'straight',7:'roundabout',8:'roundabout',9:'uturn',10:'arrive',11:'straight',12:'slight-left',13:'slight-right'};
   const steps = (f.properties.segments[0].steps || []).filter(s => s.type !== 6 && s.type !== 8)
     .map(s => ({kind: KIND[s.type] || 'straight', text: s.instruction, name: s.name && s.name !== '-' ? s.name : '', idx: s.way_points[0], type: s.type}));
-  return finishRoute(coords, f.properties.summary.distance, f.properties.summary.duration, steps, 'OpenRouteService · vélo électrique');
+  const via = [...new Set((f.properties.segments[0].steps || []).filter(s => s.name && s.name !== '-' && s.distance > 250).sort((a, b) => b.distance - a.distance).map(s => s.name))].slice(0, 2);
+  return {...finishRoute(coords, f.properties.summary.distance, f.properties.summary.duration, steps, 'OpenRouteService · vélo électrique'), via};
+}
+// Plusieurs itinéraires pour l'aperçu (jusqu'à 3)
+async function computeRoutes(o, d){
+  const key = lsGet('fiido_ors', '');
+  if (key){ try{ return await orsRoutes(o, d, key, true); }catch(e){ log(e.message + ' — itinéraires OSM à la place'); } }
+  return osrmRoutes(o, d, true);
 }
 async function computeRoute(o, d){
   const key = lsGet('fiido_ors', '');
@@ -2731,44 +2759,78 @@ async function planTo(dest){
   closePick();
   $('navResults').innerHTML = ''; $('navQ').value = dest.name;
   $('navPreview').hidden = false;
-  $('navRange').innerHTML = '';
+  $('navRange').innerHTML = ''; $('navRoutes').innerHTML = '';
   $('navSummary').innerHTML = `<div class="muted sm">Calcul de l'itinéraire vers <b style="color:var(--ink)">${esc(dest.name)}</b>…</div>`;
   $('navGo').disabled = true;
   try{
     const o = await currentPosition();
-    const route = await computeRoute(o, dest);
-    plan = {dest, route};
-    const min = Math.round(route.distance / 1000 / refSpeed() * 60);
-    const eta = new Date(Date.now() + min * 60000).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
-    $('navSummary').innerHTML = `<div class="row" style="gap:18px;align-items:baseline">
-        <div><span class="big" style="font-size:28px">${fr(route.distance/1000, 1)}</span><span class="muted"> km</span></div>
-        <div><span class="big" style="font-size:28px">${min}</span><span class="muted"> min</span></div>
-        <div class="muted sm">arrivée vers ${eta}</div></div>
-      <div class="muted xs" style="margin-top:4px">${esc(dest.name)}${dest.sub ? ' · ' + esc(dest.sub) : ''} · temps estimé avec ta vitesse moyenne (${fr(refSpeed(), 0)} km/h)</div>`;
-    drawPreview(route, dest);
-    renderRouteRange(route, dest, min);
+    const routes = await computeRoutes(o, dest);
+    const seq = ++planSeq;
+    plan = {dest, route: routes[0], routes, sel: 0};
+    $('navSummary').innerHTML = `<div class="sm"><b>${esc(dest.name)}</b>${dest.sub ? `<span class="muted"> · ${esc(dest.sub)}</span>` : ''}</div>
+      <div class="muted xs" style="margin-top:2px">${routes.length > 1 ? `${routes.length} itinéraires : touche une carte ou un tracé pour choisir.` : 'Un seul itinéraire trouvé.'} Temps estimé avec ta vitesse moyenne (${fr(refSpeed(), 0)} km/h) et les montées.</div>`;
+    renderRouteCards();
+    selectRoute(0);
+    // dénivelé de chaque itinéraire (affine le temps estimé)
+    routes.forEach((rt, i) => routeElevation(rt.coords).then(e => { rt.elev = e; if (seq === planSeq){ renderRouteCards(); if (i === plan.sel) renderRouteRange(rt, dest, routeMinutes(rt)); } }).catch(() => {}));
     const ready = !!trip || (connected() && !!currentBike);
     $('navGo').disabled = !ready;
     $('navGo').textContent = trip ? 'Démarrer le guidage' : 'Démarrer le trajet et le guidage';
     $('navGoHint').textContent = ready ? '' : "Connecte d'abord le vélo depuis l'onglet Rouler pour démarrer le trajet.";
     $('navFav').style.display = favs().some(f => Math.abs(f.lat - dest.lat) < 1e-4 && Math.abs(f.lon - dest.lon) < 1e-4) ? 'none' : '';
-    $('navAttrib').textContent = `Itinéraire : ${route.provider} · Recherche : IGN Géoplateforme, Photon (OpenStreetMap) · Carte © OpenStreetMap`;
+    $('navAttrib').textContent = `Itinéraire : ${plan.route.provider} · Recherche : IGN Géoplateforme, Photon (OpenStreetMap) · Carte © OpenStreetMap`;
   }catch(e){
     $('navSummary').innerHTML = `<div class="status err">Impossible de calculer l'itinéraire : ${esc(e.message)}.</div>`;
   }
 }
+// Temps estimé : ta vitesse moyenne, plus environ 15 s par 10 m de montée
+let planSeq = 0;
+function routeMinutes(rt){ return Math.max(1, Math.round(rt.distance / 1000 / refSpeed() * 60 + (rt.elev ? rt.elev.up * 0.025 : 0))); }
+const hhmmIn = min => new Date(Date.now() + min * 60000).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
+function renderRouteCards(){
+  if (!plan || !plan.routes) return;
+  const best = Math.min(...plan.routes.map(routeMinutes));
+  $('navRoutes').innerHTML = plan.routes.map((rt, i) => {
+    const min = routeMinutes(rt), tag = plan.routes.length > 1 && min === best ? 'le plus rapide' : '';
+    const others = plan.routes.filter(x => x !== rt);
+    const fewest = !tag && rt.elev && others.length && others.every(x => x.elev && x.elev.up >= rt.elev.up + 5) ? 'le moins de montée' : '';
+    return `<button class="rtc${i === plan.sel ? ' on' : ''}" role="radio" aria-checked="${i === plan.sel}" data-r="${i}">
+      <span class="dot"></span>
+      <span class="t">${min >= 60 ? `${Math.floor(min/60)} h ${String(min%60).padStart(2,'0')}` : min}<small>${min >= 60 ? '' : ' min'}</small> <small>· ${fr(rt.distance/1000, 1)} km</small></span>
+      <span class="eta">${hhmmIn(min)}</span>
+      <span class="s">${[tag || fewest, rt.via && rt.via.length ? 'par ' + rt.via.map(esc).join(', ') : '', rt.elev ? `+${Math.round(rt.elev.up)} m` : ''].filter(Boolean).join(' · ')}</span></button>`;
+  }).join('');
+}
+$('navRoutes').onclick = e => { const b = e.target.closest('[data-r]'); if (b) selectRoute(+b.dataset.r); };
+function selectRoute(i){
+  if (!plan || !plan.routes[i]) return;
+  plan.sel = i; plan.route = plan.routes[i];
+  renderRouteCards();
+  drawPreview(plan.route, plan.dest);
+  renderRouteRange(plan.route, plan.dest, routeMinutes(plan.route));
+}
 function drawPreview(route, dest){
   if (!window.L) return;
+  const first = !pmap;
   if (!pmap){
     pmap = L.map('pMap', {zoomControl:false, attributionControl:false});
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19}).addTo(pmap);
     pLayer = L.layerGroup().addTo(pmap);
   }
   pLayer.clearLayers();
+  // les autres itinéraires en gris, touchables pour les choisir
+  (plan && plan.routes || []).forEach((rt, i) => {
+    if (rt === route) return;
+    L.polyline(rt.coords, {color:'#0B0E10', weight:9, opacity:.5}).addTo(pLayer);
+    L.polyline(rt.coords, {color:'#94A3B8', weight:5, opacity:.9}).addTo(pLayer);
+    L.polyline(rt.coords, {color:'#000', weight:24, opacity:0}).addTo(pLayer).on('click', () => selectRoute(i));   // zone tactile large
+  });
+  L.polyline(route.coords, {color:'#0B0E10', weight:10, opacity:.6}).addTo(pLayer);
   L.polyline(route.coords, {color:'#2DD4BF', weight:6}).addTo(pLayer);
   L.circleMarker(route.coords[0], {radius:7, color:'#0B0E10', weight:3, fillColor:'#60A5FA', fillOpacity:1}).addTo(pLayer);
   L.circleMarker([dest.lat, dest.lon], {radius:8, color:'#0B0E10', weight:3, fillColor:'#EF4444', fillOpacity:1}).addTo(pLayer);
-  setTimeout(() => { pmap.invalidateSize(); pmap.fitBounds(L.latLngBounds(route.coords), {padding:[24,24]}); }, 60);
+  const all = (plan && plan.routes || [route]).flatMap(rt => rt.coords);
+  if (first || !drawPreview.fitted || drawPreview.fitted !== plan){ drawPreview.fitted = plan; setTimeout(() => { pmap.invalidateSize(); pmap.fitBounds(L.latLngBounds(all), {padding:[24,24]}); }, 60); }
 }
 $('navGo').onclick = () => {
   if (!plan) return;
@@ -3142,7 +3204,7 @@ async function renderRouteRange(route, dest, min){
   const box = $('navRange');
   const km = route.distance / 1000;
   const ks = id ? knownSoc(id) : null, rc = id ? consFor(id, connected() ? state.gear : null) : null;
-  let elev = null; try{ elev = await routeElevation(route.coords); }catch(e){}
+  let elev = route.elev || null; if (!elev) try{ elev = route.elev = await routeElevation(route.coords); }catch(e){}
   let wx = null; try{ wx = await getWx(); }catch(e){}
   if (seq !== rangeSeq) return;
   const arrive = Date.now() + min * 60000, h = wx ? wxAt(wx, arrive) : null;

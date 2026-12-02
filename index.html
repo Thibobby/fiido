@@ -57,7 +57,7 @@ h2{margin:6px 2px 0;font-size:12px;color:var(--muted);text-transform:uppercase;l
 .tile.s2{background:var(--s2);border:none}
 .banner{background:var(--s1);border:1px solid var(--warn);border-radius:14px;padding:12px 14px;font-size:14px;display:flex;gap:10px;align-items:center;justify-content:space-between}
 .banner.info{border-color:var(--line)}
-input[type=text],input[type=password],input[type=number],input:not([type]){width:100%;min-height:44px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+input[type=text],input[type=password],input[type=number],input:not([type]),input[type=datetime-local]{width:100%;min-height:44px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
 label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 select{min-height:40px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--s1)}
 .status{font-size:13px;color:var(--muted)}.status.ok{color:var(--okt)}.status.err{color:#FCD34D}
@@ -200,6 +200,10 @@ body.cockpit .tabbar{display:none}
 .res{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:10px 12px;color:var(--ink);min-height:56px;margin-bottom:8px}
 .res .t{font-weight:600}.res .s{font-size:12px;color:var(--muted)}
 .routes{display:flex;flex-direction:column;gap:8px}
+.when{display:flex;flex-direction:column;gap:8px}
+#whenSeg{grid-template-columns:repeat(3,minmax(0,1fr))}
+#whenAt{color-scheme:dark;font-family:var(--num);font-size:17px}
+.rtc .eta small{display:block;font-size:11px;color:var(--muted);font-weight:500;text-transform:uppercase;letter-spacing:.05em}
 .rtc{all:unset;box-sizing:border-box;display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:center;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--s1);cursor:pointer}
 .rtc.on{border-color:var(--accent);background:#0F2421}
 .rtc .dot{width:12px;height:12px;border-radius:50%;background:#64748B;grid-row:span 2}
@@ -318,6 +322,7 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
     </button>
     <div class="muted xs" style="text-align:center;margin-top:-6px" id="startHint">Connectez d'abord le vélo.</div>
 
+    <div id="plansCard"></div>
     <div id="wxCard"></div>
 
     <div class="card" style="display:flex;flex-direction:column;gap:10px">
@@ -595,9 +600,13 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
     <div id="navPreview" hidden>
       <div class="pmap dark-tiles"><div id="pMap"></div></div>
       <div id="navSummary"></div>
+      <div class="when">
+        <div class="seg" id="whenSeg" role="radiogroup" aria-label="Quand partir"><button data-w="now">Maintenant</button><button data-w="depart">Partir à</button><button data-w="arrive">Arriver à</button></div>
+        <input type="datetime-local" id="whenAt" hidden aria-label="Date et heure">
+      </div>
       <div class="routes" id="navRoutes" role="radiogroup" aria-label="Itinéraires proposés"></div>
       <div id="navRange"></div>
-      <div class="row wrap"><button class="btn primary" id="navGo">Démarrer le guidage</button><button class="btn" id="navFav">Ajouter aux favoris</button><button class="btn" id="navAdjust">Ajuster sur la carte</button></div>
+      <div class="row wrap"><button class="btn primary" id="navPlan" hidden>Programmer ce trajet</button><button class="btn primary" id="navGo">Démarrer le guidage</button><button class="btn" id="navFav">Ajouter aux favoris</button><button class="btn" id="navAdjust">Ajuster sur la carte</button></div>
       <div class="muted xs" id="navGoHint"></div>
     </div>
     <div class="muted xs" id="navAttrib">Recherche : IGN Géoplateforme, Photon (OpenStreetMap) · Itinéraires : OpenStreetMap</div>
@@ -613,7 +622,7 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
 
 <script>
 // ================= Version =================
-const APP_VERSION = '0.22 bêta';
+const APP_VERSION = '0.23 bêta';
 const APP_DATE = '2 décembre 2026';
 
 const $ = id => document.getElementById(id);
@@ -1415,6 +1424,7 @@ function renderRide(){
   renderLastTrip();
   renderMaintCard();
   renderWx();
+  renderPlans();
 }
 
 function updateLive(){
@@ -2727,6 +2737,7 @@ function rememberPos(f){ if (!lastPos || Date.now() - (lastPos.t || 0) > 60000){
 function openNavSheet(){
   $('navSheet').classList.add('on'); document.body.style.overflow = 'hidden';
   $('navQ').value = ''; $('navResults').innerHTML = ''; $('navPreview').hidden = true; plan = null; closePick();
+  when = {mode: 'now', at: null}; renderWhen();
   renderFavs(); setTimeout(() => $('navQ').focus(), 50);
 }
 function closeNavSheet(){ $('navSheet').classList.remove('on'); document.body.style.overflow = ''; }
@@ -2776,6 +2787,7 @@ async function planTo(dest){
     const ready = !!trip || (connected() && !!currentBike);
     $('navGo').disabled = !ready;
     $('navGo').textContent = trip ? 'Démarrer le guidage' : 'Démarrer le trajet et le guidage';
+    renderWhen();
     $('navGoHint').textContent = ready ? '' : "Connecte d'abord le vélo depuis l'onglet Rouler pour démarrer le trajet.";
     $('navFav').style.display = favs().some(f => Math.abs(f.lat - dest.lat) < 1e-4 && Math.abs(f.lon - dest.lon) < 1e-4) ? 'none' : '';
     $('navAttrib').textContent = `Itinéraire : ${plan.route.provider} · Recherche : IGN Géoplateforme, Photon (OpenStreetMap) · Carte © OpenStreetMap`;
@@ -2783,6 +2795,94 @@ async function planTo(dest){
     $('navSummary').innerHTML = `<div class="status err">Impossible de calculer l'itinéraire : ${esc(e.message)}.</div>`;
   }
 }
+// ---- Quand partir : maintenant, partir à une heure, ou arriver à une heure
+let when = {mode: 'now', at: null};
+function routeTimes(rt){
+  const min = routeMinutes(rt);
+  if (when.mode === 'arrive') return {min, arr: when.at, dep: when.at - min * 60000};
+  const dep = when.mode === 'depart' ? when.at : Date.now();
+  return {min, dep, arr: dep + min * 60000};
+}
+function dayLabel(t){
+  const a = new Date(t); a.setHours(0, 0, 0, 0); const b = new Date(); b.setHours(0, 0, 0, 0);
+  const d = Math.round((a - b) / 864e5);
+  return d === 0 ? '' : d === 1 ? 'demain ' : new Date(t).toLocaleDateString('fr-FR', {weekday: 'short', day: 'numeric'}) + ' ';
+}
+function toLocalInput(t){ const d = new Date(t), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; }
+function renderWhen(){
+  $('whenSeg').querySelectorAll('button').forEach(b => { const on = b.dataset.w === when.mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  $('whenAt').hidden = when.mode === 'now';
+  if (when.at) $('whenAt').value = toLocalInput(when.at);
+  const later = when.mode !== 'now';
+  $('navPlan').hidden = !later || !plan;
+  $('navGo').classList.toggle('primary', !later);
+}
+function whenChanged(){
+  renderWhen();
+  if (plan && plan.routes){ renderRouteCards(); renderRouteRange(plan.route, plan.dest, routeMinutes(plan.route)); }
+}
+$('whenSeg').onclick = e => {
+  const b = e.target.closest('[data-w]'); if (!b) return;
+  when.mode = b.dataset.w;
+  if (when.mode !== 'now' && !when.at){ const d = new Date(Date.now() + 30 * 60000); d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0); when.at = d.getTime(); }
+  whenChanged();
+};
+$('whenAt').onchange = () => { const t = new Date($('whenAt').value).getTime(); if (!isNaN(t)){ when.at = t; whenChanged(); } };
+
+// ---- Trajets programmés (rappel 10 min avant le départ)
+function plans(){ return lsGet('fiido_plans', []).filter(p => p.arr > Date.now() - 2 * 3600000); }
+async function schedulePlan(){
+  if (!plan) return;
+  const T = routeTimes(plan.route), rt = plan.route;
+  if (T.dep < Date.now() + 60000){ alert('L’heure de départ est déjà passée : choisis un horaire plus tard.'); return; }
+  const id = 1000 + Math.floor(Math.random() * 900000);
+  let wxTxt = '';
+  try{ const w = await getWx(); if (T.dep < w.hours[w.hours.length-1].t){ const h = wxAt(w, T.dep); wxTxt = ` Météo prévue : ${fr(h.temp, 0)} °C${h.prob != null ? `, pluie ${h.prob} %` : ''}.`; } }catch(e){}
+  const p = {id, dest: {name: plan.dest.name, sub: plan.dest.sub || '', lat: plan.dest.lat, lon: plan.dest.lon}, mode: when.mode,
+             dep: T.dep, arr: T.arr, min: T.min, km: rt.distance / 1000, via: rt.via || [], created: Date.now()};
+  lsSet('fiido_plans', [...plans(), p].sort((a, b) => a.dep - b.dep));
+  if (NATIVE){
+    try{ await Cap.nativePromise('LocalNotifications', 'requestPermissions', {}); }catch(e){}
+    Cap.nativePromise('LocalNotifications', 'schedule', {notifications: [{id, title: `Départ dans 10 min : ${p.dest.name}`,
+      body: `Pars à ${hhmm(T.dep)} pour arriver vers ${hhmm(T.arr)} (${T.min} min, ${fr(p.km, 1)} km).${wxTxt}`,
+      schedule: {at: new Date(Math.max(Date.now() + 5000, T.dep - 10 * 60000)).toISOString(), allowWhileIdle: true}, extra: {planId: id}}]})
+      .catch(e => log('Notification : ' + (e.message || e)));
+  }
+  log(`Trajet programmé : ${p.dest.name}, départ ${dayLabel(T.dep)}${hhmm(T.dep)}`);
+  vibrate(30); closeNavSheet(); renderPlans();
+}
+$('navPlan').onclick = schedulePlan;
+function deletePlan(id){
+  lsSet('fiido_plans', plans().filter(p => p.id !== id));
+  if (NATIVE) Cap.nativePromise('LocalNotifications', 'cancel', {notifications: [{id}]}).catch(() => {});
+  renderPlans();
+}
+function goPlan(id){
+  const p = plans().find(x => x.id === id); if (!p) return;
+  openNavSheet(); planTo(p.dest);
+}
+function renderPlans(){
+  const box = $('plansCard'); if (!box) return;
+  const ps = plans(); if (!ps.length || trip){ box.innerHTML = ''; return; }
+  const w = lsGet('fiido_wx', null);
+  box.innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:12px"><h3>Trajets programmés</h3>
+    ${ps.map(p => {
+      const h = w && p.dep < w.hours[w.hours.length-1].t ? wxAt(w, p.dep) : null, late = p.dep < Date.now();
+      return `<div class="row between" style="gap:10px;align-items:center"><div style="min-width:0">
+        <div class="sm"><b>${late ? 'Départ prévu ' : ''}${dayLabel(p.dep) || (late ? '' : 'aujourd’hui ')}${hhmm(p.dep)}</b> → ${esc(p.dest.name)}</div>
+        <div class="muted xs">arrivée ${hhmm(p.arr)} · ${p.min} min · ${fr(p.km, 1)} km${h ? ` · ${fr(h.temp, 0)} °C${h.prob != null ? `, pluie ${h.prob} %` : ''}` : ''}</div></div>
+        <span class="row" style="gap:4px;flex:none"><button class="btn" data-pgo="${p.id}">Y aller</button><button class="btn" data-pdel="${p.id}" aria-label="Supprimer le trajet programmé vers ${esc(p.dest.name)}">✕</button></span></div>`; }).join('')}
+    <div class="muted xs">Une notification te prévient 10 min avant le départ.</div></div>`;
+  box.onclick = e => { const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.pgo) goPlan(+b.dataset.pgo);
+    if (b.dataset.pdel && confirm('Supprimer ce trajet programmé ?')) deletePlan(+b.dataset.pdel); };
+}
+// toucher la notification ouvre directement l'itinéraire
+if (NATIVE) try{ Cap.addListener('LocalNotifications', 'localNotificationActionPerformed', ev => {
+  const id = ev && ev.notification && ev.notification.extra && ev.notification.extra.planId;
+  if (id) setTimeout(() => goPlan(id), 300);
+}); }catch(e){}
+
 // Temps estimé : ta vitesse moyenne, plus environ 15 s par 10 m de montée
 let planSeq = 0;
 function routeMinutes(rt){ return Math.max(1, Math.round(rt.distance / 1000 / refSpeed() * 60 + (rt.elev ? rt.elev.up * 0.025 : 0))); }
@@ -2791,13 +2891,13 @@ function renderRouteCards(){
   if (!plan || !plan.routes) return;
   const best = Math.min(...plan.routes.map(routeMinutes));
   $('navRoutes').innerHTML = plan.routes.map((rt, i) => {
-    const min = routeMinutes(rt), tag = plan.routes.length > 1 && min === best ? 'le plus rapide' : '';
+    const {min, dep, arr} = routeTimes(rt), tag = plan.routes.length > 1 && min === best ? 'le plus rapide' : '';
     const others = plan.routes.filter(x => x !== rt);
     const fewest = !tag && rt.elev && others.length && others.every(x => x.elev && x.elev.up >= rt.elev.up + 5) ? 'le moins de montée' : '';
     return `<button class="rtc${i === plan.sel ? ' on' : ''}" role="radio" aria-checked="${i === plan.sel}" data-r="${i}">
       <span class="dot"></span>
       <span class="t">${min >= 60 ? `${Math.floor(min/60)} h ${String(min%60).padStart(2,'0')}` : min}<small>${min >= 60 ? '' : ' min'}</small> <small>· ${fr(rt.distance/1000, 1)} km</small></span>
-      <span class="eta">${hhmmIn(min)}</span>
+      <span class="eta"><small>${when.mode === 'arrive' ? 'départ' : 'arrivée'}</small>${when.mode === 'arrive' ? dayLabel(dep) + hhmm(dep) : dayLabel(arr) + hhmm(arr)}</span>
       <span class="s">${[tag || fewest, rt.via && rt.via.length ? 'par ' + rt.via.map(esc).join(', ') : '', rt.elev ? `+${Math.round(rt.elev.up)} m` : ''].filter(Boolean).join(' · ')}</span></button>`;
   }).join('');
 }
@@ -3207,10 +3307,14 @@ async function renderRouteRange(route, dest, min){
   let elev = route.elev || null; if (!elev) try{ elev = route.elev = await routeElevation(route.coords); }catch(e){}
   let wx = null; try{ wx = await getWx(); }catch(e){}
   if (seq !== rangeSeq) return;
-  const arrive = Date.now() + min * 60000, h = wx ? wxAt(wx, arrive) : null;
-  const wxLine = h ? `À l'arrivée (${hhmm(arrive)}) : ${fr(h.temp, 0)} °C, ${wxLabel(h.code).toLowerCase()}${h.prob != null ? `, pluie ${h.prob} %` : ''}${h.gust >= 45 ? `, rafales ${Math.round(h.gust)} km/h` : ''}` : '';
+  const T = plan && plan.route === route ? routeTimes(route) : {dep: Date.now(), arr: Date.now() + min * 60000};
+  const arrive = T.arr, inFc = t => wx && t < wx.hours[wx.hours.length - 1].t + 3600000;
+  const h = inFc(arrive) ? wxAt(wx, arrive) : null, hd = when.mode !== 'now' && inFc(T.dep) ? wxAt(wx, T.dep) : null;
+  const wxTxt = x => `${fr(x.temp, 0)} °C, ${wxLabel(x.code).toLowerCase()}${x.prob != null ? `, pluie ${x.prob} %` : ''}${x.gust >= 45 ? `, rafales ${Math.round(x.gust)} km/h` : ''}`;
+  const wxLine = [hd ? `Au départ (${dayLabel(T.dep)}${hhmm(T.dep)}) : ${wxTxt(hd)}` : '', h ? `À l'arrivée (${dayLabel(arrive)}${hhmm(arrive)}) : ${wxTxt(h)}` : '',
+    when.mode !== 'now' && !h && !hd ? 'Météo : prévisions disponibles jusqu’à 7 jours à l’avance.' : ''].filter(Boolean).join('<br>');
   if (!rc){
-    box.innerHTML = `<div class="rng"><b class="sm">Batterie</b><div class="muted xs">L'estimation sera disponible après une dizaine de km enregistrés : la batterie n'est mesurée que par paliers.${elev ? ` Dénivelé : +${Math.round(elev.up)} m / −${Math.round(elev.down)} m.` : ''}</div>${wxLine ? `<div class="muted xs">${esc(wxLine)}</div>` : ''}</div>`;
+    box.innerHTML = `<div class="rng"><b class="sm">Batterie</b><div class="muted xs">L'estimation sera disponible après une dizaine de km enregistrés : la batterie n'est mesurée que par paliers.${elev ? ` Dénivelé : +${Math.round(elev.up)} m / −${Math.round(elev.down)} m.` : ''}</div>${wxLine ? `<div class="muted xs">${wxLine}</div>` : ''}</div>`;
     return;
   }
   const tf = tempFactor(h ? h.temp : null, rc.list), f = tf ? tf.f : 1;
@@ -3230,7 +3334,7 @@ async function renderRouteRange(route, dest, min){
   }
   box.innerHTML = `<div class="rng ${cls}">${main}
     <div class="muted xs">Estimation : ${fr(rc.cons * f, 2)} %/km (${rc.label}${tf && Math.abs(f - 1) >= 0.05 ? `, corrigé pour le froid ${tf.phrase}` : ''})${elev ? ` · dénivelé +${Math.round(elev.up)} m / −${Math.round(elev.down)} m` : ''}. Le vélo n'indique sa batterie que par paliers : compte une marge.</div>
-    ${wxLine ? `<div class="muted xs">${esc(wxLine)}</div>` : ''}</div>`;
+    ${wxLine ? `<div class="muted xs">${wxLine}</div>` : ''}</div>`;
 }
 
 // ================= Météo avant de partir (Open-Meteo) =================
@@ -3261,7 +3365,7 @@ async function getWx(force=false){
     const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.lat.toFixed(2)}&longitude=${p.lon.toFixed(2)}`
       + '&current=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,is_day'
       + '&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m'
-      + '&daily=sunrise,sunset&timezone=UTC&forecast_days=3');
+      + '&daily=sunrise,sunset&timezone=UTC&forecast_days=7');
     if (!r.ok) throw new Error('météo indisponible (' + r.status + ')');
     const j = await r.json();
     const ms = s => Date.parse(s + 'Z');

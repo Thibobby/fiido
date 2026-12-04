@@ -448,6 +448,7 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
     </div>
     <div id="statsEmpty" class="empty" style="display:none">Aucun trajet sur cette période.</div>
     <div class="grid2" id="kpis"></div>
+    <div id="preHint"></div>
 
     <div class="card" style="display:flex;flex-direction:column;gap:10px">
       <div class="row between"><h3 id="barsTitle">Kilomètres</h3><span class="muted xs" id="barsSub"></span></div>
@@ -639,8 +640,8 @@ footer{margin:10px 0 0;font-size:12px;color:var(--dim);text-align:center}
 
 <script>
 // ================= Version =================
-const APP_VERSION = '0.25 bêta';
-const APP_DATE = '2 décembre 2026';
+const APP_VERSION = '0.26 bêta';
+const APP_DATE = '4 décembre 2026';
 
 const $ = id => document.getElementById(id);
 $('verChip').textContent = 'v' + APP_VERSION;
@@ -2317,6 +2318,12 @@ function offAppSegments(list){
   for (const [id, ts] of Object.entries(byBike)){
     ts.sort((a, b) => a.start - b.start);
     let prevEnd = null, prevT = null;
+    // km roulés avant le premier trajet enregistré (compteur à 0 à l'achat), répartis depuis la date d'achat si elle est connue
+    const first = ts.find(t => (t.rows || []).some(r => num(r[4]) > 0)), b0 = bikeById(id);
+    if (first){
+      const o0 = (first.rows.map(r => num(r[4])).find(x => x != null && x > 0));
+      if (o0 > 0.3) out.push({bikeId: id, km: o0, from: b0 && b0.purchaseAt && b0.purchaseAt < first.start ? b0.purchaseAt : first.start, to: first.start, t: first.start, pre: true});
+    }
     for (const t of ts){
       const odos = (t.rows || []).map(r => num(r[4])).filter(x => x != null && x > 0);
       if (!odos.length) continue;
@@ -2341,7 +2348,13 @@ function offAppSegments(list){
   }
   return out;
 }
-const offKm = (segs, s, e) => segs.filter(x => x.t >= s && x.t < e).reduce((a, x) => a + x.km, 0);
+// km sans l'appli dans une période : répartis uniformément entre le début et la fin de chaque intervalle
+const offKm = (segs, s, e) => segs.reduce((a, x) => {
+  const span = x.to - x.from;
+  if (!(span > 0)) return a + (x.t >= s && x.t < e ? x.km : 0);
+  const o = Math.min(e, x.to) - Math.max(s, x.from);
+  return a + (o > 0 ? x.km * o / span : 0);
+}, 0);
 function renderStats(){
   const opts = filterOptions();
   $('sBike').innerHTML = opts.map(([v,l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
@@ -2361,6 +2374,10 @@ function renderStats(){
   const A = aggregate(inR), B = aggregate(inP);
   const offSegs = offAppSegments(all);
   const offA = offKm(offSegs, R.s.getTime(), R.e.getTime()), offB = offKm(offSegs, P.s.getTime(), pEnd);
+  const preA = offKm(offSegs.filter(x => x.pre), R.s.getTime(), R.e.getTime());
+  const preMiss = offSegs.find(x => x.pre && x.from === x.to && bikeById(x.bikeId) && !bikeById(x.bikeId).purchaseAt);
+  $('preHint').innerHTML = preMiss && preA >= 0.5 ? `<div class="banner info" style="font-size:13px;margin-bottom:12px"><span>${fr(preMiss.km)} km ont été roulés avant l’appli : indique la date d’achat du vélo pour les répartir sur les bonnes semaines.</span><button class="btn" id="preGo">Indiquer</button></div>` : '';
+  if ($('preGo')) $('preGo').onclick = () => showScreen('settings');
   $('statsEmpty').style.display = inR.length ? 'none' : 'block';
   const prevName = ongoing ? {week:'même jour la semaine dernière', month:'même date le mois dernier', year:"même date l'an dernier"}[period]
                            : {week:'la semaine précédente', month:'le mois précédent', year:"l'année précédente"}[period];
@@ -2371,7 +2388,7 @@ function renderStats(){
   };
   const kp = (label, value, unit, [d, c] = ['', '']) => `<div class="tile" style="border-radius:16px;padding:14px"><div class="k">${label}</div><div class="v" style="font-size:26px;font-weight:700">${value}<span class="u">${unit}</span></div><div class="d" style="${c ? 'color:'+c : ''}">${d || '&nbsp;'}</div></div>`;
   $('kpis').innerHTML =
-      kp('Distance', fr(A.km + offA), ' km', offA >= 0.5 ? [`dont ${fr(offA)} km sans l’appli`, 'var(--muted)'] : delta(A.km + offA, B.km + offB))
+      kp('Distance', fr(A.km + offA), ' km', offA >= 0.5 ? [`dont ${fr(offA)} km sans l’appli${preA >= 0.5 ? ` (${fr(preA)} avant l’appli)` : ''}`, 'var(--muted)'] : delta(A.km + offA, B.km + offB))
     + kp('Trajets', A.n, '', [A.n ? `${fr(A.km/A.n)} km en moyenne` : '', ''])
     + kp('Temps en selle', fmtHM(Math.round(A.moving)), '', delta(A.moving, B.moving))
     + kp('Vitesse moy.', A.avg ? fr(A.avg) : '—', ' km/h', [A.vmax ? `max ${fr(A.vmax)} km/h` : '', ''])
@@ -2637,8 +2654,10 @@ function renderSettings(){
           <option value="delete">Les supprimer aussi${configured() ? ' (aussi sur GitHub)' : ''}</option></select>` : '<div class="muted xs">Aucun trajet n\'est rattaché à ce vélo.</div>'}
         ${others.length ? '<div class="muted xs">En rattachant les trajets, le journal de batterie et les recharges suivent aussi.</div>' : ''}
         <div class="row" style="gap:8px;justify-content:flex-end"><button class="btn" data-delcancel="1">Annuler</button><button class="btn danger" data-delok="${esc(b.id)}">Supprimer</button></div></div>` : '';
+    const pd = b.purchaseAt ? new Date(b.purchaseAt) : null, pv = pd ? `${pd.getFullYear()}-${String(pd.getMonth()+1).padStart(2,'0')}-${String(pd.getDate()).padStart(2,'0')}` : '';
+    const buy = `<label class="muted xs" style="display:flex;align-items:center;gap:8px;margin:-4px 0 10px;white-space:nowrap">Date d’achat <input type="date" data-buy="${esc(b.id)}" value="${pv}" style="width:auto;flex:1;max-width:190px;padding:4px 8px;font-size:13px;color-scheme:dark"></label>`;
     return `<div class="bikerow"><div><b>${esc(b.name)}</b><div class="muted xs">${n} trajet${n>1?'s':''} · compteur ${fr(b.lastOdo)} km</div></div>
-      <div class="row" style="gap:4px"><button class="btn" data-rename="${esc(b.id)}">Renommer</button><button class="btn danger" data-delbike="${esc(b.id)}" aria-label="Supprimer ${esc(b.name)}">✕</button></div></div>${panel}`;
+      <div class="row" style="gap:4px"><button class="btn" data-rename="${esc(b.id)}">Renommer</button><button class="btn danger" data-delbike="${esc(b.id)}" aria-label="Supprimer ${esc(b.name)}">✕</button></div></div>${buy}${panel}`;
   }).join('') : '<div class="muted sm">Aucun vélo pour l\'instant. Connectez-vous à un vélo depuis l\'onglet Rouler pour l\'ajouter.</div>';
   $('goal').value = lsGet('fiido_goal', '') || '';
   $('speedSrc').value = lsGet('fiido_speedsrc', 'both');
@@ -2649,6 +2668,16 @@ function renderSettings(){
   setStatus('syncStatus', syncInfo.text, syncInfo.state==='ok'?'ok':syncInfo.state==='err'?'err':'');
   if (!configured()) $('syncCfg').open = true;
 }
+$('bikeList').addEventListener('change', e => {
+  const i = e.target.closest('[data-buy]'); if (!i) return;
+  const b = bikeById(i.dataset.buy); if (!b) return;
+  const t = i.value ? new Date(i.value + 'T12:00').getTime() : null;
+  if (t && t > Date.now()){ alert('La date d’achat ne peut pas être dans le futur.'); i.value = ''; return; }
+  b.purchaseAt = t || undefined; b.updatedAt = Date.now();
+  // rappels jamais faits : ils partent maintenant de la date d'achat
+  for (const x of b.maint || []) if (!x.updatedAt && x.fromPurchase) x.lastT = b.purchaseAt || x.lastT;
+  storeBikes(); renderMaintCard(); syncAll();
+});
 $('bikeList').onclick = async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.rename) return renameBike(b.dataset.rename);
@@ -3648,9 +3677,14 @@ let maintDueAtStart = new Set(), maintEdit = null, maintBike = null;
 // Les rappels démarrent au kilométrage actuel du vélo la première fois
 function maintItems(b){
   if (!b) return [];
+  // les rappels jamais faits comptent depuis l'achat : compteur à 0, date d'achat (ou premier trajet enregistré)
+  const since = () => b.purchaseAt || Math.min(Date.now(), ...tripsCache.filter(t => t.bikeId === b.id).map(t => t.start));
   if (!b.maint){
     if (b.lastOdo == null) return [];
-    b.maint = MAINT_DEFAULTS.map(d => ({...d, lastOdo: b.lastOdo, lastT: Date.now(), updatedAt: 0}));
+    b.maint = MAINT_DEFAULTS.map(d => ({...d, lastOdo: 0, lastT: since(), updatedAt: 0, fromPurchase: true}));
+    lsSet('fiido_bikes', bikes);
+  } else if (b.maint.some(x => !x.updatedAt && !x.fromPurchase)){
+    for (const x of b.maint) if (!x.updatedAt && !x.fromPurchase){ x.lastOdo = 0; x.lastT = since(); x.fromPurchase = true; }
     lsSet('fiido_bikes', bikes);
   }
   return b.maint.filter(x => !x.deleted);
